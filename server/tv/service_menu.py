@@ -111,7 +111,7 @@ class Remote(object):
     def press(self, code):
         for value in (1, 0):
             os.write(self.press_fd, EVENT.pack(0, 0, EV_KEY, code, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
-            time.sleep(0.08)  # held this long: the code screen misses quicker ones
+            time.sleep(0.08)
 
 
 def quiet(remote, seconds, allowed=None):
