@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws the app's icons: the line icons into app/assets/icons.png (white on transparent, with icons.txt saying where
-each is: name x y w h) and the app's own icon for the TV's launcher into app/webos/.
+each is: name x y w h) and the app's own icon for the TV's launcher from app/webos/icon.svg.
 Run: python3 tools/make_icons.py  (needs: pip install cairosvg pillow)"""
 import io
 from pathlib import Path
@@ -38,8 +38,7 @@ def line_icon(name):
 
 
 def app_icon(px):
-    return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 80 80"><rect width="80" height="80" fill="#101314"/>'
-               f'<rect x="14" y="14" width="52" height="52" rx="15" fill="#fff"/><path d="M33 28l20 12-20 12z" fill="#101314" stroke="#101314" stroke-width="3" stroke-linejoin="round"/></svg>')
+    return Image.open(io.BytesIO(cairosvg.svg2png(url=str(APP / "webos/icon.svg"), output_width=px, output_height=px))).convert("RGBA")
 
 
 def main():
