@@ -1,0 +1,16 @@
+{
+  "id": "com.massadk.mkstream",
+  "version": "@VERSION@",
+  "vendor": "MKStream",
+  "type": "native",
+  "main": "mkstream",
+  "title": "MKStream",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#101314",
+  "bgColor": "#101314",
+  "splashBackground": "splash.png",
+  "resolution": "1920x1080",
+  "useAllMouseButtons": true,
+  "disableBackHistoryAPI": true
+}

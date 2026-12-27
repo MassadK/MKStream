@@ -1,0 +1,4 @@
+play 0 0 64 64
+pause 66 0 64 64
+subtitles 132 0 64 64
+wrench 198 0 64 64

@@ -1,0 +1,84 @@
+name: build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # A pull request from this repository was already built by its push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: PC server tests
+        run: npm test
+        working-directory: server
+      - name: Libraries
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build pkg-config libsdl2-dev libfreetype-dev libturbojpeg0-dev libgles-dev
+      - name: App tests (desktop build)
+        run: |
+          cmake -S app -B build -G Ninja -DMKS_WERROR=ON
+          ninja -C build
+          build/mks_tests
+
+  tv:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mks/tc
+          key: toolchain-${{ hashFiles('tools/build_tv.sh') }}
+      - name: Build tools
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build
+      - name: Build and pack
+        run: tools/build_tv.sh "0.1.${{ github.run_number }}" out
+      - name: Say what this build is
+        run: |
+          printf '{"version":"0.1.%s","commit":"%s","sha256":"%s"}\n' "${{ github.run_number }}" "$GITHUB_SHA" "$(sha256sum out/mkstream.ipk | cut -d' ' -f1)" > out/build.json
+          cat out/build.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mkstream-tv
+          path: |
+            out/mkstream.ipk
+            out/build.json
+          retention-days: 14
+
+  # The version update.cmd puts on the TV: only from the main line, and only when the tests passed.
+  publish:
+    needs: [test, tv]
+    if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mkstream-tv
+      - name: Publish
+        run: |
+          gh release view tv-app > /dev/null 2>&1 || gh release create tv-app --title "TV app" --notes "The newest build of the TV app. update.cmd installs it." --target "$GITHUB_SHA"
+          # build.json last: update.cmd takes the package once this names its commit.
+          gh release upload tv-app mkstream.ipk --clobber
+          gh release upload tv-app build.json --clobber

@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Draws the app's icons: the line icons into app/assets/icons.png (white on transparent, with icons.txt saying where
+each is: name x y w h) and the app's own icon for the TV's launcher into app/webos/.
+Run: python3 tools/make_icons.py  (needs: pip install cairosvg pillow)"""
+import io
+from pathlib import Path
+
+import cairosvg
+from PIL import Image
+
+APP = Path(__file__).resolve().parent.parent / "app"
+# On a 24 x 24 grid. Drawn at SIZE px: the app shows them at 24 to 46 px, scaled down.
+SIZE = 64
+FILLED = {"play", "pause"}
+PATHS = {
+    "play": "M7 4l13 8-13 8z",
+    "pause": "M6 4h4v16H6zM14 4h4v16h-4z",
+    "subtitles": "M3 5h18v14H3zM7 12h5M15 12h2M7 15.500h2M12 15.500h5",
+    "wrench": "M14.500 6.500a4.500 4.500 0 0 1 5.700-3.300l-3 3 .6 2 2 .6 3-3a4.500 4.500 0 0 1-6 5.600L8.500 19.700a2.100 2.100 0 0 1-3-3L13.800 8.400z",
+}
+
+
+def png(svg):
+    return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode()))).convert("RGBA")
+
+
+def line_icon(name):
+    paint = 'fill="#fff"' if name in FILLED else 'fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+    return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 24 24"><path d="{PATHS[name]}" {paint}/></svg>')
+
+
+def app_icon(px):
+    return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{px}" height="{px}" viewBox="0 0 80 80"><rect width="80" height="80" fill="#101314"/>'
+               f'<rect x="14" y="14" width="52" height="52" rx="15" fill="#fff"/><path d="M33 28l20 12-20 12z" fill="#101314" stroke="#101314" stroke-width="3" stroke-linejoin="round"/></svg>')
+
+
+def main():
+    step = SIZE + 2
+    atlas = Image.new("RGBA", (step * len(PATHS), SIZE))
+    where = []
+    for i, name in enumerate(PATHS):
+        atlas.paste(line_icon(name), (i * step, 0))
+        where.append(f"{name} {i * step} 0 {SIZE} {SIZE}")
+    atlas.save(APP / "assets/icons.png")
+    (APP / "assets/icons.txt").write_text("\n".join(where) + "\n")
+    app_icon(80).save(APP / "webos/icon.png")
+    app_icon(130).save(APP / "webos/largeIcon.png")
+
+
+if __name__ == "__main__":
+    main()

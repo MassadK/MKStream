@@ -1,0 +1,106 @@
+#include "ui/draw.h"
+
+#include <algorithm>
+#include <cmath>
+#include <ctime>
+
+#include "gfx/texture.h"
+#include "theme/text_util.h"
+
+namespace ui {
+
+using namespace theme;
+
+void focus_ring(Ctx& c, const Rect& r, float radius) {
+  const float o = kFocusGap + kFocusRing;
+  c.r.ring({r.x - kFocusGap, r.y - kFocusGap, r.w + 2 * kFocusGap, r.h + 2 * kFocusGap}, kBackground, radius + kFocusGap, kFocusGap);
+  c.r.ring({r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o}, kWhite, radius + o, kFocusRing);
+}
+
+Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view label, bool on) {
+  constexpr float kH = 66, kPad = 30, kIcon = 24, kGap = 14;
+  const gfx::TextStyle st{on ? Font::SemiBold : Font::Regular, 25, on ? kBackground : kWhite, kH};
+  const float lead = icon.empty() ? 0 : kIcon + kGap;
+  const Rect r{x, y, kPad * 2 + lead + c.text.measure(st, label), kH};
+  c.r.rect(r, on ? kWhite : kButton, kH / 2);
+  if (on) focus_ring(c, r, kH / 2);
+  if (!icon.empty()) c.icons.draw(c.r, icon, {x + kPad, y + (kH - kIcon) / 2, kIcon, kIcon}, st.color);
+  c.text.draw(c.r, st, x + kPad + lead, y, label);
+  return r;
+}
+
+void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view text, bool on) {
+  const Color ink = on ? kBackground : kWhite;
+  c.r.rect(r, on ? kWhite : kOverVideo, r.w / 2);
+  if (on) focus_ring(c, r, r.w / 2);
+  if (!text.empty()) {
+    c.text.draw_centered(c.r, {Font::SemiBold, 25, ink, r.h}, r.x + r.w / 2, r.y, text);
+    return;
+  }
+  const float s = std::round(r.w * 0.42f);
+  c.icons.draw(c.r, icon, {std::round(r.x + (r.w - s) / 2), std::round(r.y + (r.h - s) / 2), s, s}, ink);
+}
+
+void stage(Ctx& c, const gfx::Texture* art, float height) {
+  const float w = std::max(1440.f, std::round(height * 16 / 9));
+  const Rect r{kScreenW - w, 0, w, height};
+  if (!art) return;
+  c.r.image(r, *art, gfx::cover_uv(art->w, art->h, r.w, r.h, 0.5f));
+  const Color bg = kBackground;
+  c.r.gradient(r, Dir::Right, {{0, bg}, {0.24f, bg.with_alpha(184)}, {0.58f, bg.with_alpha(0)}});
+  c.r.gradient({r.x, r.y, r.w, r.h + 1}, Dir::Down, {{0.38f, bg.with_alpha(0)}, {0.72f, bg.with_alpha(191)}, {0.92f, bg}});
+}
+
+void clock(Ctx& c, float right, float y, float size) {
+  const std::time_t t = std::time(nullptr);
+  std::tm lt{};
+  localtime_r(&t, &lt);
+  const std::string s = text::clock_text(lt.tm_hour, lt.tm_min);
+  const gfx::TextStyle st{Font::Medium, size, kWhite};
+  c.text.draw(c.r, st, right - c.text.measure(st, s), y, s);
+}
+
+void subtitle(Ctx& c, std::string_view text, float bottom) {
+  if (text.empty()) return;
+  constexpr float kMaxW = 1400;
+  const bool rtl = text::has_rtl(text);
+  // Arabic letters are smaller for the same size, so they are set larger.
+  gfx::TextStyle st{Font::Medium, rtl ? 52.f : 44.f, kWhite, rtl ? 74.f : 58.f, rtl ? gfx::Flow::RightToLeft : gfx::Flow::Auto};
+  const auto lines = c.text.wrap(st, kMaxW, text);
+  float y = bottom - st.line_height * static_cast<float>(lines.size());
+  gfx::TextStyle edge = st;
+  for (const auto& line : lines) {
+    const float x = std::round((kScreenW - c.text.measure(st, line)) / 2);
+    // A soft shadow under a firm outline.
+    edge.color = kBlack.with_alpha(40);
+    for (int i = 0; i < 12; ++i) {
+      const float a = static_cast<float>(i) * 6.2831853f / 12;
+      c.text.draw(c.r, edge, x + std::cos(a) * 5, y + 2 + std::sin(a) * 5, line);
+    }
+    edge.color = kBlack.with_alpha(200);
+    for (const auto& [dx, dy] : {std::pair{-2.f, 0.f}, {2.f, 0.f}, {0.f, -2.f}, {0.f, 3.f}, {-2.f, 2.f}, {2.f, 2.f}, {-1.f, -1.f}, {1.f, -1.f}})
+      c.text.draw(c.r, edge, x + dx, y + dy, line);
+    c.text.draw(c.r, st, x, y, line);
+    y += st.line_height;
+  }
+}
+
+void Toast::draw(Ctx& c) {
+  if (text_.empty() || c.now_ms >= until_) return;
+  const auto fade = [&](uint8_t a) { return static_cast<uint8_t>(static_cast<float>(a) * std::min(1.f, (until_ - c.now_ms) / 300)); };
+  constexpr float kLine = 38, kPadX = 36, kPadY = 20;
+  const gfx::TextStyle st{Font::Medium, 25, kWhite.with_alpha(fade(255)), kLine};
+  const auto lines = c.text.wrap(st, 1100, text_);
+  float w = 0;
+  for (const auto& l : lines) w = std::max(w, c.text.measure(st, l));
+  const float h = kLine * static_cast<float>(lines.size()) + 2 * kPadY;
+  const Rect r{std::round((kScreenW - w) / 2 - kPadX), 60, w + 2 * kPadX, h};
+  c.r.rect(r, kSheet.with_alpha(fade(kSheet.a)), 32);
+  float y = r.y + kPadY;
+  for (const auto& l : lines) {
+    c.text.draw_centered(c.r, st, kScreenW / 2, y, l);
+    y += kLine;
+  }
+}
+
+}  // namespace ui

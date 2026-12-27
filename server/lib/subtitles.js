@@ -1,0 +1,66 @@
+// Subtitle files as timed lines the TV draws. Many Arabic files are in an old Windows encoding, not UTF-8.
+
+/** The text of a subtitle file, whatever it was saved as. @param {Buffer} bytes */
+export function decodeText(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder(looksArabic(bytes) ? 'windows-1256' : 'windows-1252').decode(bytes);
+  }
+}
+
+/**
+ * Western text has an accented letter here and there; Arabic text is nearly all bytes above 127.
+ * @param {Buffer} bytes
+ */
+function looksArabic(bytes) {
+  let high = 0;
+  let latin = 0;
+  for (const b of bytes) {
+    if (b >= 0xc0) high++;
+    else if ((b | 0x20) >= 0x61 && (b | 0x20) <= 0x7a) latin++;
+  }
+  return high > latin;
+}
+
+/** "00:01:02,500", "01:02.5" → ms (NaN when it isn't a time). @param {string} text */
+export function timeMs(text) {
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d{1,3}))?$/.exec(text.trim());
+  if (!m) return NaN;
+  return ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Math.round(Number(`0.${m[4] ?? 0}`) * 1000);
+}
+
+const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' };
+
+/** Styling out of a cue's text: <i>, <font …>, {\an8}. @param {string} text */
+const plain = (text) =>
+  text
+    .replace(/\{\\[^}]*\}/g, '')
+    .replace(/<\/?[a-z][^>]*>/gi, '')
+    .replace(/&(amp|lt|gt|nbsp);/g, (e) => ENTITIES[/** @type {keyof typeof ENTITIES} */ (e)])
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+
+/**
+ * SRT or WebVTT text as timed lines, in order of start.
+ * @param {string} text @returns {{ s: number, e: number, t: string }[]} ms, ms, text
+ */
+export function parseCues(text) {
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  const cues = [];
+  for (let i = 0; i < lines.length; i++) {
+    const [from = '', to] = (lines[i] ?? '').split('-->');
+    if (to === undefined) continue;
+    const s = timeMs(from);
+    const e = timeMs(to.trim().split(/\s+/)[0] ?? '');
+    const body = [];
+    while (i + 1 < lines.length && lines[i + 1]?.trim()) body.push(lines[++i]);
+    const t = plain(body.join('\n'));
+    if (e > s && t) cues.push({ s, e, t });
+  }
+  return cues.sort((a, b) => a.s - b.s || a.e - b.e);
+}

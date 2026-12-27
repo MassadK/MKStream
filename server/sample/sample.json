@@ -1,0 +1,8 @@
+{
+  "title": "Test video",
+  "about": "A short drawn scene to try the player with. It beeps and shows a white square every 10 seconds, and the subtitles say when, so you can see that they are on time.",
+  "facts": ["1min 30s", "1080p"],
+  "width": 1920,
+  "height": 1080,
+  "durationMs": 90000
+}
