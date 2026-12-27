@@ -19,7 +19,7 @@ APP = 'com.massadk.mkstream'
 INPUT = os.environ.get('MKS_INPUT', '/dev/input')
 NAMES = os.environ.get('MKS_INPUT_NAMES', '/sys/class/input')
 OWNER = os.environ.get('MKS_OWNER_FILE', '/tmp/mkstream-menu.pid')
-CODE_SCREEN_S = float(os.environ.get('MKS_CODE_SCREEN_S', '1.5'))  # from the launch until the code screen takes keys
+CODE_SCREEN_S = float(os.environ.get('MKS_CODE_SCREEN_S', '1.8'))  # from the launch until the code screen takes keys
 WATCH_S = 2 * 60 * 60
 
 EVENT = struct.Struct('llHHi')  # struct input_event
@@ -111,7 +111,7 @@ class Remote(object):
     def press(self, code):
         for value in (1, 0):
             os.write(self.press_fd, EVENT.pack(0, 0, EV_KEY, code, value) + EVENT.pack(0, 0, EV_SYN, 0, 0))
-            time.sleep(0.04)
+            time.sleep(0.08)  # held this long: the code screen misses quicker ones
 
 
 def quiet(remote, seconds, allowed=None):
@@ -132,7 +132,7 @@ def enter_code(remote):
         return 'a button was pressed'
     for digit in CODE:
         remote.press(DIGITS[digit])
-        if not quiet(remote, 0.12, DIGITS[digit]):
+        if not quiet(remote, 0.25, DIGITS[digit]):
             return 'a button was pressed'
     return ''
 
