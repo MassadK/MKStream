@@ -32,4 +32,5 @@ subtitles (`.srt`) beside it, and choose Test video in Settings.
 
 How to work on it: [CLAUDE.md](CLAUDE.md).
 
-Fonts: Poppins and IBM Plex Sans Arabic (SIL Open Font License, beside the fonts). Text layout: HarfBuzz, SheenBidi.
+Fonts: Poppins and IBM Plex Sans Arabic (SIL Open Font License, beside the fonts). The icon's letters come from
+Albert Sans (same licence). Text layout: HarfBuzz, SheenBidi.
