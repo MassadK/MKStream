@@ -3,6 +3,8 @@
 // itself, and both are left to the person.
 #pragma once
 
+#include <utility>
+
 #include "app/screen.h"
 #include "app/services.h"
 #include "platform/service_menu.h"
@@ -17,7 +19,11 @@ class ServiceMenuScreen : public app::Screen {
   bool overlay() const override { return true; }
   void draw(ui::Ctx& c) override;
   app::Outcome input(ui::Ctx& c, const platform::Input& in) override;
-  std::string take_note() override { return std::exchange(note_, {}); }
+  app::Outcome poll() override {
+    app::Outcome out;
+    out.note = std::exchange(note_, "");
+    return out;
+  }
 
  private:
   void open(int row);

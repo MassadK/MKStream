@@ -35,6 +35,8 @@ enum class Font : uint8_t { Regular, Medium, SemiBold, Count };
 // Where a screen's content sits.
 constexpr float kContentX = 172.f;
 constexpr float kContentRight = 1872.f;
+constexpr float kContentW = kContentRight - kContentX;
+constexpr float kPanelPad = 56.f;  // inside a panel at the right
 // The player's time bar.
 constexpr float kBarX = 96.f;
 constexpr float kBarW = 1728.f;

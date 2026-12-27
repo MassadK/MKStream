@@ -14,12 +14,13 @@
 #include <vector>
 
 #include "app/log.h"
+#include "app/menu.h"
 #include "app/screen.h"
+#include "app/sections.h"
 #include "app/server.h"
 #include "app/services.h"
 #include "data/images.h"
 #include "data/reporter.h"
-#include "features/start.h"
 #include "gfx/icons.h"
 #include "gfx/text.h"
 #include "platform/luna.h"
@@ -85,6 +86,7 @@ platform::Input scripted(const std::string& what) {
     if (what == name) in.action = action;
   if (what.starts_with("point=")) in.pointer_moved = std::sscanf(what.c_str() + 6, "%fx%f", &in.px, &in.py) == 2;
   if (what.starts_with("click=")) in.pointer_click = std::sscanf(what.c_str() + 6, "%fx%f", &in.px, &in.py) == 2;
+  if (what.starts_with("wheel=")) std::sscanf(what.c_str() + 6, "%f@%fx%f", &in.wheel, &in.px, &in.py);
   return in;
 }
 
@@ -135,13 +137,36 @@ int run() {
   std::unique_ptr<data::Reporter> reporter;
   Services svc;
   std::vector<std::unique_ptr<Screen>> stack;  // after svc: the screens go first
+  Menu menu;
   ui::Toast toast;
   ui::CursorRule cursor;
   Script script(std::getenv("MKS_KEYS"));
   Frames frames;
   float last_report = 0;
 
-  for (bool running = true; running;) {
+  bool running = true;
+
+  const auto go_to = [&](Section s) {
+    menu.set_current(s);
+    menu.close();
+    stack.clear();  // before the new one: a player must let go of the TV's video first
+    stack.push_back(make_section(svc, s));
+  };
+  // What a screen asked for. The top one closes before anything opens in its place.
+  const auto follow = [&](Outcome out, float now, float note_ms) {
+    if (!out.note.empty()) toast.show(out.note, now, note_ms);
+    if (out.go) return go_to(*out.go);
+    if (out.close) {
+      stack.pop_back();
+      if (stack.empty()) running = false;
+      else if (!out.open) stack.back()->back_on_top();
+    }
+    if (out.open) stack.push_back(std::move(out.open));
+    if ((out.menu || out.leave) && !stack.empty() && stack.back()->menu()) menu.open(out.leave);
+    else if (out.leave) running = false;
+  };
+
+  while (running) {
     const float now = ms_since(start), dt = ms_since(last_frame);
     last_frame = Clock::now();
 
@@ -158,7 +183,7 @@ int run() {
         svc.server = server;
         images = std::make_unique<data::Images>(server.host, server.port, 3, kTextureBudget, kJpegBudget);
         reporter = std::make_unique<data::Reporter>(server.host, server.port);
-        stack.push_back(std::make_unique<features::StartScreen>(svc));
+        go_to(Section::Welcome);
       }
     }
 
@@ -175,6 +200,7 @@ int run() {
     platform::luna::pump();
     svc.video.pump();
     svc.worker.run_done();
+    svc.orderly.run_done();
     if (images) images->next_frame();
 
     ui::Ctx ctx{renderer, text, icons, images ? *images : no_images, now, dt};
@@ -197,27 +223,31 @@ int run() {
         if (in.action == Action::Back) running = false;
         continue;
       }
-      Outcome out = stack.back()->input(ctx, in);
-      if (!out.note.empty()) toast.show(out.note, now);
-      if (out.close) {
-        stack.pop_back();
-        if (stack.empty()) running = false;
+      if (stack.back()->menu() && !menu.is_open() && in.pointer_moved && Menu::over_icons(in.px)) menu.open(false);
+      if (menu.is_open()) {
+        const auto answer = menu.input(in);
+        if (answer.quit) running = false;
+        if (answer.go) go_to(*answer.go);
+        continue;
       }
-      if (out.open) stack.push_back(std::move(out.open));
+      follow(stack.back()->input(ctx, in), now, 5000);
       if (!running) break;
     }
+
+    if (!stack.empty()) follow(stack.back()->poll(), now, 12'000);
+    if (!running) break;
 
     // The screens on view: the top one and, under dialogs, the ones they cover.
     size_t base = stack.empty() ? 0 : stack.size() - 1;
     while (base > 0 && stack[base]->overlay()) --base;
-    for (size_t i = base; i < stack.size(); ++i) {
-      stack[i]->update(ctx);
-      if (const std::string note = stack[i]->take_note(); !note.empty()) toast.show(note, now, 12'000);
-    }
+    for (size_t i = base; i < stack.size(); ++i) stack[i]->update(ctx);
 
     renderer.begin(!stack.empty() && stack[base]->video() ? hex(0, 0) : kBackground);
     if (stack.empty()) draw_waiting(ctx, status);
-    for (size_t i = base; i < stack.size(); ++i) stack[i]->draw(ctx);
+    for (size_t i = base; i < stack.size(); ++i) {
+      stack[i]->draw(ctx);
+      if (i == base && stack[i]->menu()) menu.draw(ctx);
+    }
     toast.draw(ctx);
     if (images) images->pump(4.f);
     renderer.end();

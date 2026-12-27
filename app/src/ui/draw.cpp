@@ -20,11 +20,11 @@ void focus_ring(Ctx& c, const Rect& r, float radius) {
 Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view label, bool on) {
   constexpr float kH = 66, kPad = 30, kIcon = 24, kGap = 14;
   const gfx::TextStyle st{on ? Font::SemiBold : Font::Regular, 25, on ? kBackground : kWhite, kH};
-  const float lead = icon.empty() ? 0 : kIcon + kGap;
-  const Rect r{x, y, kPad * 2 + lead + c.text.measure(st, label), kH};
+  const float lead = icon.empty() ? 0 : label.empty() ? kIcon : kIcon + kGap;
+  const Rect r{x, y, label.empty() ? kH : kPad * 2 + lead + c.text.measure(st, label), kH};
   c.r.rect(r, on ? kWhite : kButton, kH / 2);
   if (on) focus_ring(c, r, kH / 2);
-  if (!icon.empty()) c.icons.draw(c.r, icon, {x + kPad, y + (kH - kIcon) / 2, kIcon, kIcon}, st.color);
+  if (!icon.empty()) c.icons.draw(c.r, icon, {label.empty() ? x + (kH - kIcon) / 2 : x + kPad, y + (kH - kIcon) / 2, kIcon, kIcon}, st.color);
   c.text.draw(c.r, st, x + kPad + lead, y, label);
   return r;
 }
@@ -41,14 +41,49 @@ void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view
   c.icons.draw(c.r, icon, {std::round(r.x + (r.w - s) / 2), std::round(r.y + (r.h - s) / 2), s, s}, ink);
 }
 
-void stage(Ctx& c, const gfx::Texture* art, float height) {
-  const float w = std::max(1440.f, std::round(height * 16 / 9));
-  const Rect r{kScreenW - w, 0, w, height};
-  if (!art) return;
-  c.r.image(r, *art, gfx::cover_uv(art->w, art->h, r.w, r.h, 0.5f));
-  const Color bg = kBackground;
-  c.r.gradient(r, Dir::Right, {{0, bg}, {0.24f, bg.with_alpha(184)}, {0.58f, bg.with_alpha(0)}});
-  c.r.gradient({r.x, r.y, r.w, r.h + 1}, Dir::Down, {{0.38f, bg.with_alpha(0)}, {0.72f, bg.with_alpha(191)}, {0.92f, bg}});
+float side_panel(Ctx& c, float w, std::string_view title) {
+  const float x = kScreenW - w;
+  c.r.rect({0, 0, kScreenW, kScreenH}, hex(0x080a0b, 115));
+  c.r.gradient({x - 80, 0, 80, kScreenH}, Dir::Right, {{0, kBlack.with_alpha(0)}, {1, kBlack.with_alpha(110)}});
+  c.r.rect({x, 0, w, kScreenH}, kSheet);
+  c.text.draw(c.r, {Font::SemiBold, 38, kWhite, 57}, x + kPanelPad, 70, title, w - 2 * kPanelPad);
+  return x + kPanelPad;
+}
+
+void panel_row(Ctx& c, const Rect& r, std::string_view name, std::string_view note, bool chosen, bool on) {
+  if (on) c.r.rect(r, kWhite, 18);
+  const Color ink = on ? kBackground : chosen ? kWhite : kSoft;
+  if (chosen) c.icons.draw(c.r, "check", {r.x + 22, r.y + (r.h - 26) / 2, 26, 26}, ink);
+  const gfx::TextStyle side{Font::Regular, 22, on ? kOnWhite : kMuted, r.h};
+  const float note_w = note.empty() ? 0 : c.text.measure(side, note);
+  c.text.draw(c.r, {on || chosen ? Font::SemiBold : Font::Regular, 25, ink, r.h}, r.x + 66, r.y, name, r.w - 66 - 22 - note_w - 16);
+  if (!note.empty()) c.text.draw(c.r, side, r.x + r.w - 22 - note_w, r.y, note);
+}
+
+void pill(Ctx& c, const Rect& r, std::string_view name, bool chosen, bool on, float size) {
+  c.r.rect(r, chosen ? kWhite : on ? kButton : kPanel, r.h / 2);
+  if (on) focus_ring(c, r, r.h / 2);
+  c.text.draw_centered(c.r, {chosen ? Font::SemiBold : Font::Regular, size, chosen ? kBackground : kSoft, r.h}, r.x + r.w / 2, r.y, name);
+}
+
+void toggle(Ctx& c, float x, float y, bool set, bool on_white) {
+  c.r.rect({x, y, 74, 42}, set ? (on_white ? kBackground : kWhite) : hex(on_white ? 0xb9bfc2 : 0x4b5256), 21);
+  c.r.rect({x + (set ? 37.f : 5.f), y + 5, 32, 32}, set ? (on_white ? kWhite : kBackground) : (on_white ? kWhite : hex(0xc3c8cb)), 16);
+}
+
+void heading(Ctx& c, float x, float y, std::string_view title, std::string_view note) {
+  const float w = c.text.draw(c.r, {Font::SemiBold, 28, kWhite, 42}, x, y, title);
+  c.text.draw(c.r, {Font::Regular, 23, kMuted, 42}, x + w + 16, y + 2, note);
+}
+
+bool arrow(platform::Action a, Dir& way) {
+  switch (a) {
+    case platform::Action::Up: way = Dir::Up; return true;
+    case platform::Action::Down: way = Dir::Down; return true;
+    case platform::Action::Left: way = Dir::Left; return true;
+    case platform::Action::Right: way = Dir::Right; return true;
+    default: return false;
+  }
 }
 
 void clock(Ctx& c, float right, float y, float size) {

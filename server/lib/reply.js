@@ -9,6 +9,12 @@ export function sendJson(res, status, body) {
   res.end(text);
 }
 
+/** @param {Res} res @param {Buffer} bytes a JPEG or a PNG */
+export function sendPicture(res, bytes) {
+  res.writeHead(200, { 'Content-Type': bytes[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Content-Length': bytes.length });
+  res.end(bytes);
+}
+
 /** The whole body of a request, refused past `limit` bytes. @param {Req} req @param {number} limit @returns {Promise<Buffer>} */
 export async function readBody(req, limit) {
   const chunks = [];

@@ -35,7 +35,7 @@ test('the sample is described, its picture and both subtitles are there', async 
   assert.ok(v.title && v.durationMs > 0);
   assert.deepEqual(v.subtitles.map((/** @type {{ label: string }} */ s) => s.label), ['Arabic', 'English']);
   assert.equal((await fetch(base + v.art)).headers.get('content-type'), 'image/jpeg');
-  for (const s of v.subtitles) assert.ok((await (await fetch(`${base}/api/subtitles/${s.id}`)).json()).cues.length > 5);
+  for (const s of v.subtitles) assert.ok((await (await fetch(base + s.path)).json()).cues.length > 5);
   assert.equal((await fetch(`${base}/api/subtitles/9`)).status, 404);
 });
 
@@ -61,7 +61,7 @@ test('your own video in data/test-video takes the place of the sample', async ()
   await writeFile(join(own, 'My film.ara.srt'), '1\n00:00:01,000 --> 00:00:02,000\nنعم\n');
   const v = await (await fetch(`${base}/api/test-video`)).json();
   assert.equal(v.title, 'My film');
-  assert.deepEqual(v.subtitles, [{ id: '0', label: 'Arabic' }]);
+  assert.deepEqual(v.subtitles, [{ path: '/api/subtitles/0', label: 'Arabic' }]);
   assert.equal(await (await fetch(`${base}/media/test-video`)).text(), 'film');
   await rm(own, { recursive: true });
 });
