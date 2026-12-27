@@ -38,5 +38,7 @@ Every push to `main` publishes the package to the `tv-app` release, which `updat
 
 ## Service menu
 
-The app asks the TV (`platform/service_menu`). If the TV refuses, the PC asks over SSH (`server/lib/tv.js`). Only the
-two menus can be opened, and nothing in them is ever changed by MKStream.
+The PC opens it over SSH (`server/lib/tv.js` sends `server/tv/service_menu.py` to the TV): that also enters LG's code
+and listens for the red button, which closes the menu and brings MKStream back. If the PC can't, the app asks the TV
+(`platform/service_menu`) and the code is typed by hand. Only the two menus can be opened, and nothing in them is ever
+changed by MKStream: digits go only to a code screen that was just opened, never to an open menu.

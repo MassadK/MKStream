@@ -1,9 +1,11 @@
-// The "LG service menu" dialog: In Start or Ez Adjust. The app asks the TV itself first; when the TV refuses, the PC
-// asks over its own connection to the TV.
+// The "LG service menu" dialog: In Start or Ez Adjust. The PC opens it over its own connection to the TV, because
+// that can also enter LG's code and listen for the red button that comes back. Without the PC's help the app asks the TV
+// itself, and both are left to the person.
 #pragma once
 
 #include "app/screen.h"
 #include "app/services.h"
+#include "platform/service_menu.h"
 
 namespace features {
 
@@ -19,7 +21,7 @@ class ServiceMenuScreen : public app::Screen {
 
  private:
   void open(int row);
-  void ask_pc(const std::string& key, const std::string& why);
+  void ask_tv(platform::ServiceMenu menu, const std::string& pc_why);
   static ui::Rect row_box(int i);
 
   app::Services& svc_;
