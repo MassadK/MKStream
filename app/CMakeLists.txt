@@ -89,7 +89,7 @@ add_executable(mkstream
 target_compile_options(mkstream PRIVATE ${MKS_WARNINGS})
 target_compile_definitions(mkstream PRIVATE MKS_APP_ID="com.massadk.mkstream")
 # Every build has a new version: only the files that show it are compiled again for it.
-set_property(SOURCE src/app/app.cpp src/features/start.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
+set_property(SOURCE src/app/app.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
 target_link_libraries(mkstream PRIVATE mks_core PkgConfig::SDL2 PkgConfig::GLES2 PkgConfig::FREETYPE PkgConfig::TURBOJPEG ${CMAKE_DL_LIBS})
 
 if (MKS_WEBOS)
