@@ -25,7 +25,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 | TV package | `tools/build_tv.sh 0.0.1` |
 
 The desktop build pretends to play video (no picture), so only the TV shows whether real playback works.
-Every push to the default branch publishes the package to the `tv-app` release, which `update.cmd` installs.
+Every push to `main` publishes the package to the `tv-app` release, which `update.cmd` installs.
 
 ## TV facts (LG C1, webOS 6)
 

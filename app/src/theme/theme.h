@@ -26,6 +26,7 @@ constexpr Color kOverVideo = hex(0x33383b, 209);   // a button over the picture
 constexpr Color kWhite = hex(0xffffff);
 constexpr Color kSoft = hex(0xd5d9dc);
 constexpr Color kMuted = hex(0xa3a9ad);
+constexpr Color kFaint = hex(0x6b7276);            // there when looked for, like the version
 constexpr Color kOnWhite = hex(0x4b5256);          // the second line on a selected (white) row
 constexpr Color kBlack = hex(0x000000);
 
