@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../app.js';
 import { parseRange } from '../lib/media.js';
 import { subtitleLabel } from '../lib/test-video.js';
-import { createTv, serviceMenuCommand } from '../lib/tv.js';
+import { createTv } from '../lib/tv.js';
 
 const sampleDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample');
 let dataDir = '';
@@ -88,19 +88,17 @@ test('the service menu: only the two known ones, and plain words when it fails',
   assert.match((await r.json()).error, /setup\.cmd/);
 });
 
-test('the service menu command reaches the TV as written on the cheat sheet', async () => {
-  assert.equal(
-    serviceMenuCommand('ezAdjust'),
-    `luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.webos.app.factorywin","params":{"id":"executeFactory","irKey":"ezAdjust"}}'`,
-  );
+test("the TV's answer about the service menu is passed on", async () => {
   const settingsFile = join(dataDir, 'tv.json');
   await writeFile(settingsFile, '\uFEFF{"address":"tv.test","key":"k"}');
   /** @type {string[]} */
   let asked = [];
+  let sent = '';
   const answer = (/** @type {number | null} */ code, /** @type {string} */ out) =>
-    createTv({ settingsFile, runCommand: async (_c, args) => ((asked = args), { code, out }) }).openServiceMenu('inStart');
-  assert.deepEqual(await answer(0, '{"returnValue":true}'), { ok: true });
-  assert.ok(asked.includes('root@tv.test'));
-  assert.equal((await answer(0, '{"returnValue":false,"errorText":"no"}')).ok, false);
+    createTv({ settingsFile, runCommand: async (_c, args, input) => ((asked = args), (sent = input), { code, out }) }).openServiceMenu('inStart');
+  assert.deepEqual(await answer(0, 'a note\n{"ok": true, "typeCode": false, "why": ""}'), { ok: true, typeCode: false, why: '' });
+  assert.deepEqual(asked.slice(-2), ['root@tv.test', 'python - inStart']);
+  assert.match(sent, /com\.webos\.app\.factorywin/);
+  assert.equal((await answer(0, '{"ok": false, "error": "no"}')).error, 'no');
   assert.equal((await answer(255, 'timed out')).ok, false);
 });

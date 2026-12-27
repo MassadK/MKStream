@@ -3,7 +3,6 @@
 #include "app/log.h"
 #include "data/http.h"
 #include "data/json.h"
-#include "platform/service_menu.h"
 
 namespace features {
 
@@ -32,7 +31,7 @@ void ServiceMenuScreen::draw(ui::Ctx& c) {
   const float cx = kScreenW / 2;
   c.text.draw_centered(c.r, {Font::SemiBold, 38, kWhite}, cx, kBox.y + 34, "LG service menu");
   c.text.draw_centered(c.r, {Font::Regular, 25, kSoft, 38}, cx, kBox.y + 104,
-                       asking_ ? "Asking the TV…" : paused_video_ ? "The video is paused and waits here until you come back." : "Choose which one to open.");
+                       asking_ ? "Opening it and entering the code. Please don't press anything…" : paused_video_ ? "The video is paused and waits here until you come back." : "Choose which one to open.");
   for (int i = 0; i < kRowCount; ++i) {
     const ui::Rect r = row_box(i);
     const bool on = i == row_;
@@ -41,7 +40,7 @@ void ServiceMenuScreen::draw(ui::Ctx& c) {
     c.text.draw(c.r, {Font::Regular, 21, on ? kOnWhite : kMuted, 29}, r.x + 62, r.y + 43, kRows[i].about);
   }
   const gfx::TextStyle foot{Font::Regular, 25, kSoft, 39};
-  c.text.draw_centered(c.r, foot, cx, kBox.y + 400, "The TV asks for a code. It is 0413 on most LG TVs.");
+  c.text.draw_centered(c.r, foot, cx, kBox.y + 400, "The red button on the remote brings you back here from LG's menu.");
   c.text.draw_centered(c.r, foot, cx, kBox.y + 439, "Changes in there apply to the whole TV, not only MKStream.");
 }
 
@@ -73,29 +72,29 @@ void ServiceMenuScreen::open(int row) {
   if (asking_) return;
   asking_ = true;
   const auto menu = kRows[row].menu;
-  platform::open_service_menu(menu, [this, menu, alive = alive_.watch()](const std::string& why) {
-    if (alive.expired()) return;
-    if (why.empty()) {
+  svc_.worker.post([this, menu, server = svc_.server, alive = alive_.watch()]() -> std::function<void()> {
+    http::Client client(server.host, server.port, 20'000);
+    const auto r = client.post("/api/tv/service-menu", "{\"menu\":" + json::quote(platform::service_menu_key(menu)) + "}");
+    const auto doc = json::Doc::parse(r.body);
+    const bool ok = r.ok() && doc.root()["ok"].boolean(false);
+    const bool type_code = doc.root()["typeCode"].boolean(false);
+    const std::string why = ok ? doc.root()["why"].str("") : doc.root()["error"].str(r.error.empty() ? "no answer" : r.error);
+    logx::info("service menu through the PC: " + (ok ? "opened" + (type_code ? ", code left to type: " + why : "") : why));
+    return [this, menu, ok, type_code, why, alive] {
+      if (alive.expired()) return;
+      if (!ok) return ask_tv(menu, why);
       asking_ = false;
-      return;
-    }
-    ask_pc(platform::service_menu_key(menu), why);
+      if (type_code) note_ = "The code couldn't be entered for you: " + why + ". It is 0413.";
+    };
   });
 }
 
-void ServiceMenuScreen::ask_pc(const std::string& key, const std::string& why) {
-  svc_.worker.post([this, key, why, server = svc_.server, alive = alive_.watch()]() -> std::function<void()> {
-    http::Client client(server.host, server.port, 20'000);
-    const auto r = client.post("/api/tv/service-menu", "{\"menu\":" + json::quote(key) + "}");
-    const auto doc = json::Doc::parse(r.body);
-    const bool ok = r.ok() && doc.root()["ok"].boolean(false);
-    const std::string pc = ok ? "" : doc.root()["error"].str(r.error.empty() ? "no answer" : r.error);
-    logx::info("service menu through the PC: " + (ok ? std::string("opened") : pc));
-    return [this, ok, why, pc, alive] {
-      if (alive.expired()) return;
-      asking_ = false;
-      if (!ok) note_ = "The service menu didn't open. The TV said: " + why + "\nThrough the PC: " + pc;
-    };
+void ServiceMenuScreen::ask_tv(platform::ServiceMenu menu, const std::string& pc_why) {
+  platform::open_service_menu(menu, [this, pc_why, alive = alive_.watch()](const std::string& why) {
+    if (alive.expired()) return;
+    asking_ = false;
+    note_ = why.empty() ? "The PC couldn't help, so type 0413 yourself, and leave the menu with the Home button."
+                        : "The service menu didn't open. The TV said: " + why + "\nThrough the PC: " + pc_why;
   });
 }
 
