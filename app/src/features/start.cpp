@@ -51,6 +51,8 @@ void StartScreen::draw(ui::Ctx& c) {
   y += 28;
   buttons_[0] = ui::button(c, kContentX, y, "play", problem_.empty() ? "Play" : "Try again", focus_ == 0);
   buttons_[1] = ui::button(c, buttons_[0].x + buttons_[0].w + 24, y, "wrench", "LG service menu", focus_ == 1);
+  // Only the main screen shows the version.
+  c.text.draw(c.r, {Font::Regular, 20, kFaint}, 28, 1034, "v" MKS_VERSION);
 }
 
 app::Outcome StartScreen::press() {

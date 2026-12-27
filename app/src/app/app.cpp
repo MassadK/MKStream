@@ -96,9 +96,6 @@ void draw_waiting(ui::Ctx& c, const std::string& status) {
   c.text.draw_centered(c.r, {Font::Regular, 27, kMuted}, kScreenW / 2, 570, status);
 }
 
-// The version, small in the bottom left corner of every screen but the video.
-void draw_version(ui::Ctx& c) { c.text.draw(c.r, {Font::Regular, 20, kFaint}, 28, 1034, "v" MKS_VERSION); }
-
 // Frame times since the last report, for the PC's log.
 struct Frames {
   std::vector<float> ms;
@@ -219,14 +216,8 @@ int run() {
     }
 
     renderer.begin(!stack.empty() && stack[base]->video() ? hex(0, 0) : kBackground);
-    if (stack.empty()) {
-      draw_waiting(ctx, status);
-      draw_version(ctx);
-    }
-    for (size_t i = base; i < stack.size(); ++i) {
-      stack[i]->draw(ctx);
-      if (i == base && !stack[i]->video()) draw_version(ctx);  // under any dialog
-    }
+    if (stack.empty()) draw_waiting(ctx, status);
+    for (size_t i = base; i < stack.size(); ++i) stack[i]->draw(ctx);
     toast.draw(ctx);
     if (images) images->pump(4.f);
     renderer.end();
