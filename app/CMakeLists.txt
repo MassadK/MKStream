@@ -56,13 +56,17 @@ add_library(mks_core STATIC
   src/data/cues.cpp
   src/data/http.cpp
   src/data/json.cpp
+  src/data/movies.cpp
   src/data/picture_size.cpp
   src/data/seek.cpp
-  src/data/test_video.cpp
+  src/data/video_item.cpp
   src/data/worker.cpp
   src/gfx/path.cpp
   src/theme/text_util.cpp
-  src/ui/grid.cpp)
+  src/ui/grid.cpp
+  src/ui/nearest.cpp
+  src/ui/scroll.cpp
+  src/ui/strip.cpp)
 target_include_directories(mks_core PUBLIC src)
 target_compile_options(mks_core PRIVATE ${MKS_WARNINGS})
 target_link_libraries(mks_core PUBLIC mks_third Threads::Threads)
@@ -70,12 +74,24 @@ target_link_libraries(mks_core PUBLIC mks_third Threads::Threads)
 add_executable(mkstream
   src/main.cpp
   src/app/app.cpp
+  src/app/menu.cpp
+  src/app/sections.cpp
   src/app/server.cpp
   src/data/images.cpp
   src/data/reporter.cpp
+  src/features/filter_panel.cpp
+  src/features/keyboard.cpp
+  src/features/libraries.cpp
+  src/features/library.cpp
+  src/features/match.cpp
+  src/features/movie.cpp
+  src/features/movie_details.cpp
+  src/features/movies.cpp
   src/features/player.cpp
   src/features/service_menu.cpp
-  src/features/start.cpp
+  src/features/settings.cpp
+  src/features/sign_in.cpp
+  src/features/welcome.cpp
   src/gfx/icons.cpp
   src/gfx/renderer.cpp
   src/gfx/text.cpp
@@ -85,11 +101,12 @@ add_executable(mkstream
   src/platform/service_menu.cpp
   src/platform/video.cpp
   src/platform/window.cpp
-  src/ui/draw.cpp)
+  src/ui/draw.cpp
+  src/ui/movies.cpp)
 target_compile_options(mkstream PRIVATE ${MKS_WARNINGS})
 target_compile_definitions(mkstream PRIVATE MKS_APP_ID="com.massadk.mkstream")
 # Every build has a new version: only the files that show it are compiled again for it.
-set_property(SOURCE src/app/app.cpp src/features/start.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
+set_property(SOURCE src/app/app.cpp src/features/movies.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
 target_link_libraries(mkstream PRIVATE mks_core PkgConfig::SDL2 PkgConfig::GLES2 PkgConfig::FREETYPE PkgConfig::TURBOJPEG ${CMAKE_DL_LIBS})
 
 if (MKS_WEBOS)
@@ -111,9 +128,11 @@ else ()
     tests/test_cursor.cpp
     tests/test_http.cpp
     tests/test_json.cpp
+    tests/test_movies.cpp
     tests/test_picture_size.cpp
     tests/test_seek.cpp
     tests/test_service_menu.cpp
+    tests/test_strip.cpp
     tests/test_text.cpp
     tests/test_worker.cpp
     src/platform/luna.cpp

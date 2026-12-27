@@ -6,19 +6,21 @@
 #include "app/screen.h"
 #include "app/services.h"
 #include "data/cues.h"
-#include "data/test_video.h"
+#include "data/video_item.h"
 
 namespace features {
 
 class PlayerScreen : public app::Screen {
  public:
-  PlayerScreen(app::Services& svc, data::TestVideo video);
+  // at_ms: where to begin.
+  PlayerScreen(app::Services& svc, data::VideoItem video, int64_t at_ms);
   ~PlayerScreen() override;
   const char* name() const override { return "player"; }
   bool video() const override { return true; }
   void update(ui::Ctx& c) override;
   void draw(ui::Ctx& c) override;
   app::Outcome input(ui::Ctx& c, const platform::Input& in) override;
+  app::Outcome poll() override;
 
  private:
   enum class Btn { Subtitles, Back10, Play, Forward10, Service };
@@ -37,6 +39,8 @@ class PlayerScreen : public app::Screen {
   void nudge(int way, int64_t min_ms, bool repeat, float now);
   void seek_to(int64_t ms);
   void choose_subtitles(int track);  // -1 = off
+  // Tells the PC where the video is, so Plex can go on from there on any device.
+  void report(const char* state);
   int64_t length_ms() const;
   // Where the bar stands: where a move in progress would land, else where the video is.
   int64_t shown_ms() const { return pending_ >= 0 ? pending_ : svc_.video.position_ms(); }
@@ -45,7 +49,7 @@ class PlayerScreen : public app::Screen {
   void draw_moving_line(ui::Ctx& c);
 
   app::Services& svc_;
-  data::TestVideo item_;
+  data::VideoItem item_;
   std::vector<data::Cue> cues_;
   int track_ = -1;
 
@@ -53,6 +57,9 @@ class PlayerScreen : public app::Screen {
   float shown_at_ = -1;        // when the controls were last used; -1 = not drawn yet
   bool on_bar_ = false;        // the time bar is selected, not a button
   size_t focus_ = 0;
+
+  float reported_at_ = 0;
+  bool was_playing_ = false;
 
   int64_t pending_ = -1;       // a move in progress: where it would land
   float pending_at_ = 0;

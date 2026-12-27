@@ -11,6 +11,11 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - Screens use `theme`, `ui` and `data`, never each other's insides, so another theme (a different layout) can be added
   beside them.
 - `server/app.js` lists every route; `server/lib` has one file per subject. No packages.
+- `app/sections` lists the menu: a new section is one line there and a module in `features`. Screens ask to move with
+  `app::Outcome`; only `app.cpp` changes the stack. What must reach the PC in order (progress) goes through
+  `Services::orderly`.
+- `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every movie id goes through `movies.find()`, so
+  a library that wasn't chosen is never served. Plex addresses and tokens never reach the TV: pictures are `/pic/…`.
 - The TV talks only to the PC (port 48190). The main thread never waits for the network: `data::Worker` runs the
   request and hands the answer back, guarded by `data::Alive`.
 
@@ -21,7 +26,8 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 | App on a desktop, and its tests | `cmake -S app -B build -G Ninja -DMKS_WERROR=ON && ninja -C build && build/mks_tests` |
 | Server tests | `cd server && npm test` |
 | Run both on a desktop | `node server/server.js`, then `MKS_SERVER=127.0.0.1 MKS_ASSETS=app/assets build/mkstream` |
-| Scripted run with pictures | add `MKS_KEYS="1500:Ok,5000:shot=/tmp/a.png,6000:quit"` (ms since start) and `xvfb-run -a` |
+| An invented Plex to try it on | `node server/tools/pretend-plex.js` (port 32499); in a spare `DATA_DIR`, `plex.json`: `{"url":"http://127.0.0.1:32499","token":"pretend-token"}` |
+| Scripted run with pictures | add `MKS_KEYS="1500:Ok,5000:shot=/tmp/a.png,6000:quit"` (ms since start) and `xvfb-run -a`; also `point=XxY`, `click=XxY`, `wheel=-1@XxY` |
 | TV package | `tools/build_tv.sh 0.0.1` |
 
 The desktop build pretends to play video (no picture), so only the TV shows whether real playback works.

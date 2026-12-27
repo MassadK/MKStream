@@ -8,9 +8,13 @@
 #include "gfx/icons.h"
 #include "gfx/renderer.h"
 #include "gfx/text.h"
+#include "platform/input.h"
 #include "theme/theme.h"
 
 namespace ui {
+
+// Which way an arrow key points. False for any other key.
+bool arrow(platform::Action a, Dir& way);
 
 struct Ctx {
   gfx::Renderer& r;
@@ -24,14 +28,26 @@ struct Ctx {
 // The white ring around the selected thing, with a gap between them.
 void focus_ring(Ctx& c, const Rect& r, float radius);
 
-// A rounded button with an icon (may be "") and a label, `on` = selected. Returns its box.
+// A rounded button with an icon and a label (either may be ""), `on` = selected. Returns its box.
 Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view label, bool on);
 
 // A round button over the video: an icon, or a short text when there is no such icon ("−10").
 void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view text, bool on);
 
-// A title's artwork filling the right side of the screen and fading into the background.
-void stage(Ctx& c, const gfx::Texture* art, float height);
+// A dark panel filling the right side, w wide, over whatever is there. Returns where its content starts (x).
+float side_panel(Ctx& c, float w, std::string_view title);
+
+// A line in a panel: a tick when chosen, the name, a word at the right. `on` = selected.
+void panel_row(Ctx& c, const Rect& r, std::string_view name, std::string_view note, bool chosen, bool on);
+
+// A rounded choice ("Drama"): `chosen` is filled, `on` = selected.
+void pill(Ctx& c, const Rect& r, std::string_view name, bool chosen, bool on, float size = 23);
+
+// A switch, 74 x 42, its left edge at x.
+void toggle(Ctx& c, float x, float y, bool set, bool on_white);
+
+// A row's heading with a quieter word after it.
+void heading(Ctx& c, float x, float y, std::string_view title, std::string_view note);
 
 // "21:47", its right edge at x.
 void clock(Ctx& c, float right, float y, float size);

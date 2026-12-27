@@ -3,9 +3,10 @@
 #include <algorithm>
 #include <cmath>
 #include <ctime>
+#include <utility>
 
 #include "app/log.h"
-#include "data/http.h"
+#include "app/request.h"
 #include "data/seek.h"
 #include "features/service_menu.h"
 #include "theme/text_util.h"
@@ -20,18 +21,22 @@ constexpr float kHideMs = 4000;    // the controls go this long after the last p
 constexpr float kCommitMs = 700;   // the video jumps this long after the last left or right
 constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
+constexpr float kReportMs = 10'000;
 constexpr float kBarY = 808, kBarH = 10;
 constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitleBottomMoving = 960;
 }  // namespace
 
-PlayerScreen::PlayerScreen(app::Services& svc, data::TestVideo video) : svc_(svc), item_(std::move(video)) {
+PlayerScreen::PlayerScreen(app::Services& svc, data::VideoItem video, int64_t at_ms) : svc_(svc), item_(std::move(video)) {
   for (size_t i = 0; i < buttons().size(); ++i)
     if (buttons()[i].id == Btn::Play) focus_ = i;
   if (!item_.subtitles.empty()) choose_subtitles(0);
-  start(0);
+  start(at_ms);
 }
 
-PlayerScreen::~PlayerScreen() { svc_.video.stop(); }
+PlayerScreen::~PlayerScreen() {
+  report("stopped");
+  svc_.video.stop();
+}
 
 // One row, play in the exact middle of the screen.
 const std::vector<PlayerScreen::Placed>& PlayerScreen::buttons() {
@@ -76,9 +81,6 @@ void PlayerScreen::toggle_play() {
   if (v.failed()) {
     // The TV took the video away (another app needed the player) or it broke: from where it was.
     start(v.position_ms());
-  } else if (v.ended()) {
-    v.seek(0);
-    v.play();
   } else if (v.playing()) {
     v.pause();
   } else {
@@ -107,25 +109,37 @@ void PlayerScreen::choose_subtitles(int track) {
   track_ = track;
   cues_.clear();
   if (track < 0) return;
-  const std::string path = "/api/subtitles/" + http::encode(item_.subtitles[static_cast<size_t>(track)].id);
-  svc_.worker.post([this, path, track, server = svc_.server, alive = alive_.watch()]() -> std::function<void()> {
-    http::Client client(server.host, server.port);
-    const auto r = client.get(path);
-    auto cues = data::read_cues(r.body);
-    logx::info("subtitles: " + std::to_string(cues.size()) + " lines");
-    return [this, track, cues = std::move(cues), alive] {
-      if (!alive.expired() && track == track_) cues_ = cues;
-    };
+  app::request<std::vector<data::Cue>>(svc_, alive_, {item_.subtitles[static_cast<size_t>(track)].path}, data::read_cues, [this, track](std::vector<data::Cue> cues, const std::string& problem) {
+    logx::info("subtitles: " + std::to_string(cues.size()) + " lines" + (problem.empty() ? "" : " (" + problem + ")"));
+    if (track == track_) cues_ = std::move(cues);
   });
+}
+
+void PlayerScreen::report(const char* state) {
+  // Not before the picture moved: a video that never started must not lose its place.
+  if (item_.progress.empty() || !svc_.video.shown()) return;
+  app::tell(svc_, item_.progress, "{\"state\":" + json::quote(state) + ",\"timeMs\":" + std::to_string(svc_.video.position_ms()) + "}");
+}
+
+app::Outcome PlayerScreen::poll() {
+  app::Outcome out;
+  out.close = svc_.video.ended();
+  out.note = std::exchange(item_.note, "");
+  return out;
 }
 
 void PlayerScreen::update(ui::Ctx& c) {
   auto& v = svc_.video;
   if (shown_at_ < 0) shown_at_ = c.now_ms;
   if (pending_ >= 0 && c.now_ms - pending_at_ >= kCommitMs) seek_to(pending_);
-  // They stay while the video is paused, ended, loading or moving.
+  // They stay while the video is paused, loading or moving.
   if (!v.playing() || pending_ >= 0) shown_at_ = std::max(shown_at_, controls_ ? c.now_ms : shown_at_);
-  if (v.ended() || v.failed()) show(c);
+  if (v.failed()) show(c);
+  if (v.playing() != was_playing_ || (v.playing() && c.now_ms - reported_at_ > kReportMs)) {
+    was_playing_ = v.playing();
+    reported_at_ = c.now_ms;
+    report(was_playing_ ? "playing" : "paused");
+  }
   if (controls_ && c.now_ms - shown_at_ > kHideMs) controls_ = false;
 }
 

@@ -1,8 +1,14 @@
-// The PC side of MKStream: everything the TV app asks for. It never needs the internet.
+// The PC side of MKStream: everything the TV app asks for. It needs the internet only to sign in to
+// Plex, and Plex itself uses it for matching and trailers.
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { createLibraries } from './lib/libraries.js';
 import { sendFile } from './lib/media.js';
-import { readBody, sendJson } from './lib/reply.js';
+import { createMovie } from './lib/movie.js';
+import { createMovies } from './lib/movies.js';
+import { createPictures, picturesDir } from './lib/pictures.js';
+import { createPlex } from './lib/plex.js';
+import { readBody, sendJson, sendPicture } from './lib/reply.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
@@ -11,14 +17,68 @@ import { createTv } from './lib/tv.js';
 const SMALL = 64 * 1024;
 const BIG = 32 * 1024 * 1024;
 
-/** @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv> }} options */
-export function createApp({ version, sampleDir, dataDir, tv = createTv({ settingsFile: join(dataDir, 'tv.json') }) }) {
+/**
+ * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
+ *   plex?: import('./lib/plex.js').Plex, pictures?: string }} options pictures: the folder they are kept in
+ */
+export function createApp({
+  version,
+  sampleDir,
+  dataDir,
+  tv = createTv({ settingsFile: join(dataDir, 'tv.json') }),
+  plex = createPlex({ file: join(dataDir, 'plex.json'), version }),
+  pictures = picturesDir(dataDir),
+}) {
+  const libraries = createLibraries({ plex, file: join(dataDir, 'libraries.json') });
+  const movies = createMovies({ plex, libraries });
+  const movie = createMovie({ plex, movies });
+  const picture = createPictures({ plex, dir: pictures });
+  /** @param {import('./lib/reply.js').Req} req */
+  const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
   const testVideo = createTestVideo({ sampleDir, ownDir: join(dataDir, 'test-video') });
   const tvLog = createTvLog(join(dataDir, 'logs'));
 
   /** @type {[method: string, path: RegExp, run: (req: import('./lib/reply.js').Req, res: import('./lib/reply.js').Res, match: RegExpExecArray, url: URL) => Promise<void> | void][]} */
   const routes = [
     ['GET', /^\/api\/ping$/, (_req, res) => sendJson(res, 200, { app: 'mkstream', version })],
+    ['GET', /^\/api\/status$/, async (_req, res) => {
+      const signedIn = await plex.signedIn();
+      sendJson(res, 200, { signedIn, chosen: signedIn && (await libraries.chosenOnce()) });
+    }],
+    ['POST', /^\/api\/plex\/sign-in$/, async (_req, res) => sendJson(res, 200, await plex.startSignIn())],
+    ['GET', /^\/api\/plex\/sign-in$/, async (_req, res) => sendJson(res, 200, await plex.checkSignIn())],
+    ['GET', /^\/api\/libraries$/, async (_req, res) => sendJson(res, 200, { libraries: await libraries.describe() })],
+    ['POST', /^\/api\/libraries$/, async (req, res) => {
+      await libraries.choose(await body(req));
+      sendJson(res, 200, { ok: true });
+    }],
+
+    ['GET', /^\/api\/movies$/, async (_req, res, _m, url) => sendJson(res, 200, await movies.search(url.searchParams))],
+    ['GET', /^\/api\/movies\/rows$/, async (_req, res, _m, url) => sendJson(res, 200, await movies.rows(url.searchParams.get('tab') ?? ''))],
+    ['GET', /^\/api\/movies\/filters$/, async (_req, res) => sendJson(res, 200, await movies.filters())],
+    ['GET', /^\/api\/movies\/(\d+)$/, async (_req, res, m) => sendJson(res, 200, await movie.page(m[1] ?? ''))],
+    ['GET', /^\/api\/movies\/(\d+)\/play$/, async (_req, res, m, url) => sendJson(res, 200, await movie.play(m[1] ?? '', url.searchParams.get('extra') ?? ''))],
+    ['GET', /^\/api\/movies\/(\d+)\/subtitles\/(\d+)$/, async (_req, res, m) => sendJson(res, 200, { cues: parseCues(decodeText(await movie.subtitle(m[1] ?? '', m[2] ?? ''))) })],
+    ['POST', /^\/api\/movies\/(\d+)\/progress$/, async (req, res, m) => {
+      await movie.progress(m[1] ?? '', await body(req));
+      sendJson(res, 200, { ok: true });
+    }],
+    ['POST', /^\/api\/movies\/(\d+)\/watched$/, async (req, res, m) => {
+      await movie.setWatched(m[1] ?? '', (await body(req)).watched === true);
+      sendJson(res, 200, { ok: true });
+    }],
+    ['GET', /^\/api\/movies\/(\d+)\/matches$/, async (_req, res, m, url) => sendJson(res, 200, await movie.matches(m[1] ?? '', url.searchParams.get('name') ?? ''))],
+    ['POST', /^\/api\/movies\/(\d+)\/match$/, async (req, res, m) => {
+      const { guid, name } = await body(req);
+      sendJson(res, 200, await movie.match(m[1] ?? '', String(guid ?? ''), String(name ?? '')));
+    }],
+    ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, async (req, res, m) => plex.relay(req, res, await movie.videoPath(m[1] ?? '', m[2] ?? ''))],
+    ['GET', /^\/pic\/(\d+|match)\/([\w-]+)$/, async (_req, res, m, url) => {
+      const source = await movie.pictureSource(m[1] ?? '', m[2] ?? '');
+      if (!source) return sendJson(res, 404, { error: 'no such picture' });
+      sendPicture(res, await picture(source, url.searchParams, { logo: m[2] === 'logo' }));
+    }],
+
     ['GET', /^\/api\/test-video$/, async (_req, res) => sendJson(res, 200, await testVideo.describe())],
     ['GET', /^\/api\/subtitles\/(\d+)$/, async (_req, res, m) => {
       const bytes = await testVideo.subtitle(m[1] ?? '');
@@ -28,7 +88,7 @@ export function createApp({ version, sampleDir, dataDir, tv = createTv({ setting
     ['GET', /^\/media\/test-video$/, async (req, res) => sendFile(req, res, await testVideo.file())],
     ['GET', /^\/art\/sample\.jpg$/, (req, res) => sendFile(req, res, join(sampleDir, 'sample.jpg'))],
     ['POST', /^\/api\/tv\/service-menu$/, async (req, res) => {
-      const { menu } = JSON.parse((await readBody(req, SMALL)).toString('utf8'));
+      const { menu } = await body(req);
       const result = await tv.openServiceMenu(String(menu));
       sendJson(res, result.ok ? 200 : 502, result);
     }],

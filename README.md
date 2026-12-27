@@ -3,8 +3,10 @@
 A native app for LG webOS TVs that plays movies, TV shows and anime from your own Plex server, with a small server on
 a PC beside it. Everything stays on the home network.
 
-**This version is the foundation:** it opens on the TV, finds the PC, plays one test video with Arabic or English
-subtitles, and opens LG's service menus. It doesn't show a Plex library yet.
+**This version has the movies:** choosing which Plex libraries show, rows of what was added and what you were watching,
+the full list with filters, each movie's page, playing from where you stopped, and correcting a wrong match. What you
+watch is kept in Plex. TV shows, anime, search and a home screen are not built yet. Nor is conversion: the TV has to be
+able to play the file as it is.
 
 ## On the PC (Windows)
 
@@ -14,8 +16,11 @@ Needs Git, Node.js 22 or newer, and a rooted TV that lets this PC in over SSH.
 2. Double-click `setup.cmd` once and type the TV's address
 3. Double-click `update.cmd`: it gets the newest version and puts it on the TV
 
-`start.cmd` starts it again later. To try your own film, put it (`.mp4` or `.mkv`) in `data\test-video` with its
-subtitles (`.srt`) beside it.
+`start.cmd` starts it again later. The first time, the TV shows a code to type at plex.tv/link, then asks which
+libraries to show. The Plex sign-in stays on the PC, in `data`, and the TV never gets it.
+
+To try your own film, put it (`.mp4` or `.mkv`) in `data\test-video` with its
+subtitles (`.srt`) beside it, and choose Test video in Settings.
 
 ## Where things are
 
