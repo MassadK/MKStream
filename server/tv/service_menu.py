@@ -31,7 +31,10 @@ CODE = '0413'
 
 def luna(uri, payload):
     try:
-        out = subprocess.check_output(['luna-send', '-n', '1', 'luna://' + uri, json.dumps(payload)], stderr=subprocess.STDOUT)
+        # Its own empty input: with this script's (the script itself, from the PC) luna-send prints nothing.
+        with open(os.devnull) as nothing:
+            out = subprocess.check_output(['luna-send', '-n', '1', 'luna://' + uri, json.dumps(payload)],
+                                          stdin=nothing, stderr=subprocess.STDOUT)
         return json.loads(out.decode('utf-8', 'replace'))
     except (OSError, ValueError, subprocess.CalledProcessError) as e:
         return {'returnValue': False, 'errorText': str(e)}
@@ -61,12 +64,13 @@ def close_menu():
 
 
 def tv_asks_for_code():
+    """None when the TV doesn't say."""
     answer = luna('com.webos.service.lowlevelstorage/getData',
                   {'dbgroups': [{'dbid': 'system', 'dataType': 'string', 'items': ['instop_completed']}]})
     try:
         return str(answer['dbgroups'][0]['items']['instop_completed']).lower() == 'true'
     except (KeyError, IndexError, TypeError):
-        return False
+        return None
 
 
 class Remote(object):
@@ -166,7 +170,12 @@ def main(menu):
     if answer.get('returnValue') is not True:
         print(json.dumps({'ok': False, 'error': answer.get('errorText', 'the TV said no')}))
         return
-    problem = 'the menu was already open' if not fresh else enter_code(remote) if asks else ''
+    if not fresh:
+        problem = 'the menu was already open'
+    elif asks is None:
+        problem = "the TV didn't say whether it asks for one"
+    else:
+        problem = enter_code(remote) if asks else ''
     print(json.dumps({'ok': True, 'typeCode': bool(problem), 'why': problem}))
     sys.stdout.flush()
     # The rest goes on after the PC has its answer.

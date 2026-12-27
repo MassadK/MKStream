@@ -20,6 +20,7 @@ const RED = 398;
 const UP = 103;
 
 const LUNA = `#!/bin/bash
+[ -p /dev/stdin ] && exit 0  # like the TV's: no answer with a pipe as its input
 echo "$3 $4" >> "$TV/calls"
 case "$3" in
   *getData) echo "{\\"returnValue\\":true,\\"dbgroups\\":[{\\"dbid\\":\\"system\\",\\"items\\":{\\"instop_completed\\":$ASKS}}]}" ;;
@@ -51,7 +52,8 @@ async function onTv({ asks = true, front = 'com.webos.app.factorywin', during },
   const remote = await open(join(dir, 'event1'), 'r+');
   const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, TV: dir, ASKS: String(asks), FRONT: front, MKS_INPUT: dir, MKS_INPUT_NAMES: join(dir, 'names'), MKS_OWNER_FILE: join(dir, 'owner'), MKS_CODE_SCREEN_S: '0.4' };
   try {
-    const child = spawn(python ?? '', [script, 'inStart'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
+    const child = spawn(python ?? '', ['-', 'inStart'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+    child.stdin.end(await readFile(script));
     let out = '';
     child.stdout.on('data', (d) => (out += d));
     if (during) setTimeout(() => remote.write(press(during)), 250);
