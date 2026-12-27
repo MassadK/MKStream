@@ -20,7 +20,7 @@ const RED = 398;
 const UP = 103;
 
 const LUNA = `#!/bin/bash
-[ -p /dev/stdin ] && exit 0  # like the TV's: no answer with a pipe as its input
+[ -c /dev/stdin ] || exit 0  # like the TV's: no answer when the script is its input
 echo "$3 $4" >> "$TV/calls"
 case "$3" in
   *getData) echo "{\\"returnValue\\":true,\\"dbgroups\\":[{\\"dbid\\":\\"system\\",\\"items\\":{\\"instop_completed\\":$ASKS}}]}" ;;
