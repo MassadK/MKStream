@@ -88,6 +88,10 @@ function film(indexed) {
 }
 
 let dir = '';
+/** What the PC says of a movie's Dolby Vision as an MP4, and what it was asked. @type {import('../lib/vision.js').Progress} */
+let ready = { state: 'ready' };
+/** @type {unknown[][]} */
+const asked = [];
 let base = '';
 /** @type {ReturnType<typeof createPretendPlex>} */
 let plex;
@@ -109,7 +113,7 @@ before(async () => {
   await writeFile(join(dir, 'plain.mkv'), film(false));
   plex = createPretendPlex({ disc: join(dir, 'indexed.mkv') });
   await writeFile(join(dir, 'plex.json'), JSON.stringify({ url: await open(plex.server), token: TOKEN }));
-  app = createApp({ version: '1', sampleDir: dir, dataDir: dir, pictures: join(dir, 'pictures') });
+  app = createApp({ version: '1', sampleDir: dir, dataDir: dir, pictures: join(dir, 'pictures'), vision: { prepare: async (source, soon) => (asked.push([source, soon]), ready), head: async () => Buffer.from('HEAD'), close() {} } });
   base = await open(app);
   await post('/api/libraries', { shown: ['1', '2'], anime: [] });
 });
@@ -216,6 +220,35 @@ test('Dolby Vision is hidden from the TV unless it is turned on, and nothing els
   await post('/api/movies/103/trueHd', { on: false });
 });
 
+test('with Dolby Vision on, an .mkv is sent as an MP4 once that is ready', async () => {
+  assert.equal((await get('/api/movies/103/play')).path, '/media/movie/103', 'off: the file as it is');
+  await post('/api/movies/103/dolbyVision', { on: true });
+  const video = await get('/api/movies/103/play');
+  assert.deepEqual([video.path, video.note], ['/media/movie/103/vision.mp4', '']);
+  assert.ok(video.stats.some((/** @type {string[]} */ [, v]) => /MP4/.test(v ?? '')));
+  const [source, soon] = /** @type {[import('../lib/vision.js').Source, boolean]} */ (asked.at(-1));
+  assert.deepEqual([source.file, source.picture, soon], [join(dir, 'indexed.mkv'), 0, true]);
+  const film = await readFile(join(dir, 'indexed.mkv'));
+  const whole = Buffer.concat([Buffer.from('HEAD'), film]);
+  for (const [from, to] of [[0, 2], [2, 9], [4, 20], [5000, 6000]]) {
+    const res = await fetch(base + video.path, { headers: { Range: `bytes=${from}-${to}` } });
+    assert.equal(res.headers.get('content-range'), `bytes ${from}-${to}/${whole.length}`);
+    assert.deepEqual(Buffer.from(await res.arrayBuffer()), whole.subarray(from, (to ?? 0) + 1));
+  }
+  assert.deepEqual(Buffer.from(await (await fetch(base + video.path)).arrayBuffer()), whole);
+
+  ready = { state: 'preparing', done: 0.4 };
+  const early = await get('/api/movies/103/play');
+  assert.equal(early.path, '/media/movie/103');
+  assert.match(early.note, /40%/);
+  assert.deepEqual((await get('/api/movies/103')).dolbyVision, { on: true, wait: true });
+  ready = { state: 'failed', why: 'No.' };
+  assert.deepEqual((await get('/api/movies/103')).dolbyVision, { on: false, why: 'No.' });
+  ready = { state: 'ready' };
+  await post('/api/movies/103/dolbyVision', { on: false });
+  assert.equal((await fetch(`${base}/media/movie/101/vision.mp4`)).status, 404);
+});
+
 test('Dolby Vision in an MP4 file', async () => {
   const picture = (/** @type {string} */ name) => Buffer.concat([box('ftyp', 'isom'), box('mdat', 'xxxx'), box('moov', box('mvhd', 'x'), box('trak', box('mdia', box('minf', box('stbl', box('stsd', uint(0), uint(1), box(name, Buffer.alloc(78), box('hvcC', 'abc'), box('dvvC', Buffer.alloc(24)))))))))]);
   const file = join(dir, 'vision.mp4');
@@ -233,6 +266,7 @@ test('a Dolby Vision switch that cannot be changed says why', () => {
   assert.deepEqual(visionSwitch(video, true, false), { on: true });
   assert.match(visionSwitch(video, true, true)?.why ?? '', /sound/);
   assert.equal(visionSwitch({ ...video, DOVIProfile: 5 }, false, false)?.on, true);
+  assert.equal(visionSwitch({ ...video, DOVIProfile: 7 }, true, false)?.on, false);
 });
 
 test('a language that was chosen plays: hidden from the TV are only the other soundtracks', async () => {

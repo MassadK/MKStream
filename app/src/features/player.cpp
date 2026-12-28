@@ -336,6 +336,7 @@ void PlayerScreen::speak(const std::string& language) {
     const int64_t here = v.position_ms();
     const bool paused = v.shown() && !v.playing() && !v.failed();
     logx::info("language: " + now.languages.now);
+    if (!now.note.empty()) (panel_ ? online_.note : note_) = now.note;
     item_.path = now.path;
     item_.languages = std::move(now.languages);
     item_.stats = std::move(now.stats);

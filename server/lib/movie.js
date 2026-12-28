@@ -62,6 +62,11 @@ export function createMovie({ plex, movies, matching, tools, switches }) {
       };
     },
 
+    /** Gets the Dolby Vision of every movie ready, one after the other. */
+    async prepareAll() {
+      for (const m of await movies.all()) if (m.item.Media?.some((/** @type {Json} */ x) => x.container === 'mkv' && x.videoResolution === '4k')) await playback.ahead(m.id, true).catch(() => {});
+    },
+
     /** What Plex thinks it could be. @param {string} id @param {string} text a name typed by hand, '' for Plex's own guesses */
     async matches(id, text) {
       const { m, item } = await full(id);

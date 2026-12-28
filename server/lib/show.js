@@ -189,6 +189,7 @@ export function createShow({ plex, shows, matching, tools, switches }) {
       const after = episodes[at + 1];
       // The specials don't follow the last season by themselves.
       const next = after && (after.parentIndex > 0) === (episode.parentIndex > 0) ? after : null;
+      if (next) videos.ahead(String(next.ratingKey)).catch(() => {});
       const { item } = await shows.find(show);
       const code = episodeCode(episode, oneSeason(episodes));
       return {
