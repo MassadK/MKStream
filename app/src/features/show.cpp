@@ -232,7 +232,9 @@ void ShowScreen::draw_episodes(ui::Ctx& c) {
     const ui::Rect r = episodes_.rect(i, y);
     const auto& e = episodes[i];
     const bool on = part_ == kEpisodes && episodes_.focus() == i;
-    ui::picture(c, data::sized(e.picture, r.w, r.h), r, 20, 1);
+    const std::string still = data::sized(e.picture, r.w, r.h);
+    ui::picture(c, still, r, 20, 1);
+    if (still.empty() || c.images.failed(still)) c.icons.draw(c.r, "play", {r.x + r.w / 2 - 28, r.y + r.h / 2 - 28, 56, 56}, kMuted);
     ui::marks(c, r, e.watched, e.progress, 20);
     if (on) ui::focus_ring(c, r, 20);
     float ty = r.y + r.h + (on ? 18.f : 14.f);
