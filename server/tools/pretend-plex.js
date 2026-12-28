@@ -233,7 +233,7 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
   const online = (id, language) =>
     (language === 'ar' ? ['WEB-DL.1080p', 'BluRay.x264'] : ['BluRay.2160p.REMUX', 'WEB-DL.1080p', 'HDRip', 'BluRay.1080p.SDH']).slice(0, id === films.at(-1)?.ratingKey ? 0 : 9).map((release, i) => ({
       id: 9000 + i, key: `/library/streams/online/${language}-${i}`, streamType: 3, codec: 'srt', language: language === 'ar' ? 'العربية' : 'English', languageCode: language === 'ar' ? 'ara' : 'eng', title: `${[...films, ...shows.flatMap((s) => s.episodes)].find((x) => x.ratingKey === id)?.title.replaceAll(' ', '.')}.${release}`,
-      providerTitle: 'OpenSubtitles', sourceKey: `site-${id}-${language}-${i}`, score: String(900 - i * 100), perfectMatch: i === 1 ? '1' : '0', hearingImpaired: release.endsWith('SDH'),
+      providerTitle: 'OpenSubtitles', sourceKey: `site-${id}-${language}-${i}`, score: String(900 - i * 100), perfectMatch: i === 1 ? '1' : '0', hearingImpaired: release.endsWith('SDH'), fails: release === 'HDRip',
     }));
 
   const server = createServer(async (req, res) => {
@@ -299,6 +299,8 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
       const picked = online(String(sub[1]), language)[Number(n)];
       const its = [...films, ...shows.flatMap((s) => /** @type {Record<string, any>[]} */ (s.episodes))].find((x) => x.ratingKey === sub[1])?.Media[0].Part[0].Stream;
       if (!picked || !its) return none();
+      // As Plex does when its own site fails: yes, and nothing more.
+      if (picked.fails) return void res.writeHead(200).end();
       // Like Plex, it answers first and has the file a little later.
       setTimeout(() => its.push({ ...picked, id: 90_000 + its.length + Number(sub[1]) * 100, key: `/library/streams/${sub[1]}${its.length}?${language}` }), 500);
       return void res.writeHead(200).end();

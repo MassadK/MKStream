@@ -283,7 +283,7 @@ void PlayerScreen::choose_subtitles(int track) {
 }
 
 void PlayerScreen::search_subtitles() {
-  online_ = {.state = SubtitlePanel::Online::State::Searching, .list = {}, .getting = -1, .note = ""};
+  online_ = {.state = SubtitlePanel::Online::State::Searching, .list = {}, .getting = -1, .failed = -1, .note = ""};
   app::request<data::SubtitleFinds>(svc_, alive_, {.path = item_.subtitle_search, .timeout_ms = kSearchMs}, data::read_subtitle_finds, [this, ask = ++online_ask_](data::SubtitleFinds found, const std::string& problem) {
     if (ask != online_ask_) return;
     logx::info("subtitles on the internet: " + std::to_string(found.list.size()) + (problem.empty() ? "" : " (" + problem + ")"));
@@ -296,6 +296,7 @@ void PlayerScreen::search_subtitles() {
 void PlayerScreen::get_subtitles(size_t find) {
   if (find >= online_.list.size()) return;
   online_.getting = static_cast<int>(find);
+  online_.failed = -1;
   online_.note.clear();
   const std::string body = "{\"pick\":" + json::quote(online_.list[find].id) + "}";
   app::request<data::SubtitleAdded>(svc_, alive_, {.path = item_.subtitle_search, .body = body, .timeout_ms = kSearchMs}, data::read_subtitle_added, [this, find, ask = ++online_ask_](data::SubtitleAdded added, const std::string& problem) {
@@ -304,8 +305,9 @@ void PlayerScreen::get_subtitles(size_t find) {
     online_.getting = -1;
     const auto fresh = std::ranges::find(added.tracks, added.chosen, &data::SubtitleTrack::path);
     if (!problem.empty() || fresh == added.tracks.end()) {
-      online_.note = problem.empty() ? "The PC's answer can't be read." : problem;
-      if (!panel_) note_ = "The subtitles didn't come. " + online_.note;
+      online_.failed = static_cast<int>(find);
+      complain(problem.empty() ? "The PC's answer can't be read." : problem);
+      logx::info("subtitles from the internet: " + problem);
       return;
     }
     online_.list.erase(online_.list.begin() + static_cast<std::ptrdiff_t>(find));
@@ -316,6 +318,8 @@ void PlayerScreen::get_subtitles(size_t find) {
     choose_subtitles(track);
   });
 }
+
+void PlayerScreen::complain(const std::string& what) { (panel_ ? online_.note : note_) = what; }
 
 void PlayerScreen::speak(const std::string& language) {
   // Where a video tells how far it got, "/api/movies/1/progress", its language is told too.
@@ -328,15 +332,13 @@ void PlayerScreen::speak(const std::string& language) {
     if (ask != language_ask_) return;
     language_ask_ = 0;
     if (!problem.empty() || now.path.empty()) {
-      const std::string said = "The language didn't change. " + (problem.empty() ? "The PC's answer can't be read." : problem);
-      (panel_ ? online_.note : note_) = said;
-      return;
+      return complain("The language didn't change. " + (problem.empty() ? "The PC's answer can't be read." : problem));
     }
     auto& v = svc_.video;
     const int64_t here = v.position_ms();
     const bool paused = v.shown() && !v.playing() && !v.failed();
     logx::info("language: " + now.languages.now);
-    if (!now.note.empty()) (panel_ ? online_.note : note_) = now.note;
+    if (!now.note.empty()) complain(now.note);
     item_.path = now.path;
     item_.languages = std::move(now.languages);
     item_.stats = std::move(now.stats);
@@ -356,7 +358,7 @@ void PlayerScreen::ask_cues() {
     if (track_ < 0 || item_.subtitles[static_cast<size_t>(track_)].path != path) return;
     logx::info("subtitles: " + std::to_string(cues.list.size()) + (cues.done ? "" : " so far") + (problem.empty() ? "" : " (" + problem + ")"));
     if (!problem.empty()) {
-      note_ = "The subtitles didn't come. " + problem;
+      complain("The subtitles didn't come. " + problem);
       return choose_subtitles(-1);
     }
     if (!cues.done && cues_done_) note_ = "Finding the subtitles inside the file. They appear in a moment.";

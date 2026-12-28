@@ -3,6 +3,7 @@
 import { assText, decodeText, parseCues, plain } from './subtitles.js';
 import { complete, drawScreen, fill, readScreen } from './pgs.js';
 import { openMatroska } from './matroska.js';
+import { subtitlesOfMp4 } from './mp4.js';
 import { languageOf, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
@@ -11,6 +12,9 @@ import { languageOf, streams } from './words.js';
 /** @typedef {{ cues: () => Cue[], done: () => boolean, picture: (n: number) => Promise<Buffer | null> }} Captions done: false while more are still being read */
 
 const TEXT = new Set(['srt', 'subrip', 'ass', 'ssa']);
+/** What an MP4 calls its text. */
+const IN_MP4 = new Set(['mov_text', 'tx3g']);
+const MP4 = new Set(['mp4', 'mov', 'm4v']);
 const BESIDE = new Set([...TEXT, 'vtt', 'webvtt']);
 /** How long one stays that doesn't say it, when no other follows. */
 const LAST_MS = 5000;
@@ -24,7 +28,11 @@ const LEFT_MS = 30_000;
 
 const problem = (/** @type {string} */ message, /** @type {number} */ status) => Object.assign(new Error(message), { status });
 /** @param {Json} s @param {Json} media */
-const usable = (s, media) => (s.key ? BESIDE.has(String(s.codec)) : media.container === 'mkv' && s.index !== undefined && (TEXT.has(String(s.codec)) || s.codec === 'pgs'));
+const usable = (s, media) => {
+  if (s.key) return BESIDE.has(String(s.codec));
+  if (s.index === undefined) return false;
+  return MP4.has(String(media.container)) ? IN_MP4.has(String(s.codec)) : media.container === 'mkv' && (TEXT.has(String(s.codec)) || s.codec === 'pgs');
+};
 
 /** For one a site offers, which may not say its form yet. @param {Json} s */
 export const readable = (s) => !(s.codec || s.format) || BESIDE.has(String(s.codec || s.format));
@@ -76,11 +84,13 @@ const endOf = (all, i) => {
  */
 async function inside(file, stream, from, go, far) {
   const index = Number(stream.index);
-  const video = await openMatroska(file).catch((e) => {
+  const mp4 = IN_MP4.has(String(stream.codec));
+  const opened = mp4 ? subtitlesOfMp4(file, index).then((m) => ({ ...m, packet: async () => null })) : openMatroska(file);
+  const video = await opened.catch((/** @type {any} */ e) => {
     throw e.status ? e : problem("The PC can't open this video's file to read its subtitles.", 404);
   });
   // Without an index the whole video is read for them, which would take the line the video itself plays over.
-  if (far && !video.places(index).length) throw problem('These subtitles are inside a video that is far away, and they take too long to read. Look for others.', 409);
+  if (far && !mp4 && !video.places(index).length) throw problem('These subtitles are inside a video that is far away, and they take too long to read. Look for others.', 409);
   const pictures = stream.codec === 'pgs';
   // Pictures are large: where the index says where they are, each is read when it is wanted.
   const places = pictures ? video.places(index) : [];
@@ -93,7 +103,7 @@ async function inside(file, stream, from, go, far) {
         done = true;
       });
   const said = (/** @type {Buffer} */ data) => {
-    const text = data.toString('utf8').replace(/\0+$/, '').replace(/\r\n?/g, '\n');
+    const text = (mp4 ? decodeText(data) : data.toString('utf8')).replace(/\0+$/, '').replace(/\r\n?/g, '\n');
     return stream.codec === 'ass' || stream.codec === 'ssa' ? assText(text, 8) : plain(text);
   };
   /** Numbered as they were found, so a picture keeps its number while more come. */

@@ -161,14 +161,24 @@ void SubtitlePanel::draw(ui::Ctx& c) {
 void SubtitlePanel::draw_note(ui::Ctx& c) const {
   const auto& online = subject_.online;
   const int chosen = subject_.chosen();
-  std::string said = online.note;
-  if (said.empty() && part_ == Part::List && row_ < rows())
+  std::string said;
+  if (part_ == Part::List && row_ < rows())
     if (const Row r = row_at(row_); r.kind == Row::Find && !online.list[r.index].release.empty()) {
       said = "Made for: " + online.list[r.index].release;
       if (online.list[r.index].sure) said += ". The star means it fits this very file.";
     }
   if (said.empty() && chosen >= 0 && subject_.tracks()[static_cast<size_t>(chosen)].picture) said = "These subtitles are pictures from a disc: only their brightness can be changed.";
-  const gfx::TextStyle st{Font::Regular, 21, online.note.empty() ? kMuted : kSoft, 30};
+  if (!online.note.empty()) {
+    // What went wrong stands out.
+    const gfx::TextStyle loud{Font::Medium, 24, kBackground, 32};
+    auto lines = c.text.wrap(loud, kInner, online.note);
+    if (lines.size() > 3) lines.resize(3);
+    const float h = static_cast<float>(lines.size()) * 32 + 24, top = kScreenH - 16 - h;
+    c.r.rect({kX - kOut, top, kInner + 2 * kOut, h}, hex(0xffd84a), 18);
+    for (size_t i = 0; i < lines.size(); ++i) c.text.draw(c.r, loud, kX, top + 12 + static_cast<float>(i) * 32, lines[i], kInner);
+    return;
+  }
+  const gfx::TextStyle st{Font::Regular, 21, kMuted, 30};
   float y = kNoteY;
   for (const auto& line : c.text.wrap(st, kInner, said)) {
     if (y + 30 > kScreenH) break;
@@ -196,6 +206,7 @@ void SubtitlePanel::draw_language(ui::Ctx& c) const {
 std::string SubtitlePanel::none_yet() const {
   const auto& online = subject_.online;
   if (online.getting >= 0) return "Getting them…";
+  if (online.failed >= 0) return "That one didn't work";
   switch (online.state) {
     case Online::State::Searching: return "Searching the internet…";
     case Online::State::Done: return online.list.empty() ? "None on the internet either" : "Pick one from the internet";
@@ -258,7 +269,7 @@ void SubtitlePanel::draw_list(ui::Ctx& c) const {
       const float w = c.text.measure(st, name) + 16;
       c.text.draw(c.r, st, x, r.y, name, right - x);
       // Which version it was made for tells them apart.
-      if (x + w < right) c.text.draw(c.r, small, x + w, r.y, getting ? "Getting it…" : f.release, right - x - w);
+      if (x + w < right) c.text.draw(c.r, small, x + w, r.y, getting ? "Getting it…" : online.failed == static_cast<int>(index) ? "Didn't work" : f.release, right - x - w);
       continue;
     }
     if (shown) c.icons.draw(c.r, "check", {right -= 26, r.y + (r.h - 26) / 2, 26, 26}, ink), right -= 14;

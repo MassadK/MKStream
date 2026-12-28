@@ -161,6 +161,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
     async getSubtitles(id, pick) {
       const { media, track } = await search.get(id, pick, playing(id));
+      // A site that is out of order sends a few words in place of the subtitles.
+      if (!(await captions(await full(id), track)).cues().length) throw problem('The site sent an empty file. Try another one.', 502);
       return { subtitles: tracks(id, media), chosen: `${api}/${id}/subtitles/${track}` };
     },
 
