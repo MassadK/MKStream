@@ -12,7 +12,7 @@ import { createMovies } from './lib/movies.js';
 import { createPictures, picturesDir } from './lib/pictures.js';
 import { createPlex } from './lib/plex.js';
 import { createRatings } from './lib/ratings.js';
-import { readBody, sendJson, sendList, sendPicture } from './lib/reply.js';
+import { readBody, sendJson, sendList, sendPicture, sendPiece } from './lib/reply.js';
 import { createShow } from './lib/show.js';
 import { createShows } from './lib/shows.js';
 import { createStreams } from './lib/stream.js';
@@ -22,13 +22,15 @@ import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
 import { createTv } from './lib/tv.js';
+import { createUpscale } from './lib/upscale.js';
 
 const SMALL = 64 * 1024;
 const BIG = 32 * 1024 * 1024;
 
 /**
  * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
- *   plex?: import('./lib/plex.js').Plex, pictures?: string }} options pictures: the folder they are kept in
+ *   plex?: import('./lib/plex.js').Plex, pictures?: string,
+ *   upscale?: import('./lib/upscale.js').Upscale }} options pictures: the folder they are kept in
  */
 export function createApp({
   version,
@@ -37,6 +39,7 @@ export function createApp({
   tv = createTv({ settingsFile: join(dataDir, 'tv.json') }),
   plex = createPlex({ file: join(dataDir, 'plex.json'), version }),
   pictures = picturesDir(dataDir),
+  upscale = createUpscale({ dataDir }),
 }) {
   const libraries = createLibraries({ plex, file: join(dataDir, 'libraries.json') });
   const ratings = createRatings({ plex, file: join(dataDir, 'ratings.json') });
@@ -44,7 +47,7 @@ export function createApp({
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
-  const tools = { streams, captions: createCaptions({ plex }) };
+  const tools = { streams, captions: createCaptions({ plex }), upscale };
   const switches = createSwitches(join(dataDir, 'switches.json'));
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
@@ -141,6 +144,16 @@ export function createApp({
       sendJson(res, 200, { ok: true });
     }],
 
+    ['POST', /^\/api\/(movies|episodes)\/(\d+)\/upscale$/, async (req, res, m) => sendJson(res, 200, await videosOf(m[1]).setUpscale(m[2] ?? '', await body(req)))],
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(-pieces)?\.m3u8$/, async (_req, res, m) => sendList(res, await videosOf(m[1]).upscaledList(m[2] ?? '', !!m[3]))],
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled\/(\d+)\.ts$/, async (_req, res, m) => {
+      // A TV that jumps drops the connection: that piece is no longer made for it.
+      const left = new AbortController();
+      res.once('close', () => left.abort());
+      const bytes = await videosOf(m[1]).upscaledPiece(m[2] ?? '', Number(m[3]), left.signal);
+      if (bytes) sendPiece(res, bytes);
+      else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
+    }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m) => sendList(res, req.method === 'HEAD' ? '' : await videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m) => streams.piece(req, res, m[1] ?? '')],
     ['GET', /^\/media\/episode\/(\d+)$/, (req, res, m) => show.videos.send(req, res, m[1] ?? '')],
@@ -176,7 +189,7 @@ export function createApp({
     }],
   ];
 
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', 'http://pc');
       const method = req.method === 'HEAD' ? 'GET' : req.method;
@@ -193,4 +206,6 @@ export function createApp({
       else sendJson(res, status, { error: error.message });
     }
   });
+  server.on('close', () => upscale.close());
+  return server;
 }

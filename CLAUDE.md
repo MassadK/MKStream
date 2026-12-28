@@ -32,6 +32,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
   `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
 - The player's small print is `lib/stats.js` (what Plex knows of the file) and what the TV's player says (`PlayerScreen::stats`).
+- Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
+  (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
+  so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
+  If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

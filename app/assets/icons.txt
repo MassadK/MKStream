@@ -19,6 +19,7 @@ internet 1122 0 64 64
 off 1188 0 64 64
 stats 1254 0 64 64
 plus 1320 0 64 64
-wrench 1386 0 64 64
+expand 1386 0 64 64
+wrench 1452 0 64 64
 name 0 66 660 102
 imdb 662 66 128 64

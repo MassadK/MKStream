@@ -19,6 +19,8 @@ class Video {
   // after_unload: a start right after a stop waits for the stopped video's decoder to be given back (the full-screen
   // player's fail-over from one way to the next). Not for previews: they switch clips at once, their crop set after.
   bool start(const std::string& url, int width, int height, int64_t start_ms = 0, bool after_unload = false);
+  // Nothing to load yet, the PC is still making it: the last video stops, and this one waits at start_ms.
+  void hold(int64_t start_ms);
   // Where on screen the picture goes (a preview in a box): x, y, w, h in screen pixels, filled edge to edge
   // (the video's middle kept, as CSS object-fit: cover). w = 0: the whole screen. Can move while it plays; the app
   // makes its window see-through there (gfx::Renderer::punch).

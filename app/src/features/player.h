@@ -11,6 +11,7 @@
 #include "app/services.h"
 #include "data/cues.h"
 #include "data/subtitle_look.h"
+#include "data/upscale.h"
 #include "data/video_item.h"
 
 namespace features {
@@ -29,7 +30,7 @@ class PlayerScreen : public app::Screen {
   void back_on_top() override;
 
  private:
-  enum class Btn { Subtitles, Back10, Play, Forward10, Stats, Service };
+  enum class Btn { Subtitles, Back10, Play, Forward10, Upscale, Stats, Service };
   struct Placed {
     Btn id;
     ui::Rect box;
@@ -39,7 +40,9 @@ class PlayerScreen : public app::Screen {
   void select(Btn b);
   std::string label(Btn b) const;
 
-  void start(int64_t at_ms);
+  // Plays it from here: as it is, or upscaled when that is on, once the PC has begun.
+  void begin(int64_t at_ms);
+  void start(int64_t at_ms);  // as it is
   // The next episode in place of this one: the TV has one video at a time, so the player stays and changes what it plays.
   void go_on(data::VideoItem next);
   void follow_episode(ui::Ctx& c);  // shows the next episode when the credits begin, and counts down
@@ -61,6 +64,12 @@ class PlayerScreen : public app::Screen {
   void save_look();
   // Tells the PC where the video is, so Plex can go on from there on any device.
   void report(const char* state);
+
+  // Upscaling, for anime. The PC needs a few seconds to begin: what plays goes on meanwhile.
+  void ask_upscaled();
+  void play_upscaled(const data::Upscaled& up);
+  void leave_upscaled(const std::string& why);  // back to the video as it is; why: "" when the owner turned it off
+  void follow_upscale(float now);
   int64_t length_ms() const;
   // Where the bar stands: where a move in progress would land, else where the video is.
   int64_t shown_ms() const { return pending_ >= 0 ? pending_ : svc_.video.position_ms(); }
@@ -110,6 +119,13 @@ class PlayerScreen : public app::Screen {
   bool next_asked_ = false, next_wanted_ = false;
   std::optional<data::VideoItem> next_video_;  // once the PC described it
   std::string next_problem_;
+
+  enum class Up { Off, Asked, On };
+  Up up_ = Up::Off;
+  bool up_held_ = false;       // nothing plays until the PC answers
+  bool up_paused_ = false;     // it was paused when the picture changed
+  int up_ask_ = 0;             // only the newest ask's answer counts
+  data::UpscaleWatch up_watch_;
 
   data::Alive alive_;
 };

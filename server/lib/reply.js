@@ -15,6 +15,12 @@ export function sendList(res, text) {
   res.end(text);
 }
 
+/** One piece of a video stream. @param {Res} res @param {Buffer} bytes */
+export function sendPiece(res, bytes) {
+  res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Content-Length': bytes.length });
+  res.end(bytes);
+}
+
 /** @param {Res} res @param {Buffer} bytes a JPEG or a PNG */
 export function sendPicture(res, bytes) {
   res.writeHead(200, { 'Content-Type': bytes[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Content-Length': bytes.length });

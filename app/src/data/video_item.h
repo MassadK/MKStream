@@ -39,6 +39,8 @@ struct VideoItem {
   std::vector<std::pair<std::string, std::string>> stats;  // the small print: "Bitrate", "58.2 Mbps"
   int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it
   int64_t credits_ms = 0;                      // where the credits begin, 0 the same
+  std::string upscale;      // where the PC is asked to upscale it ("" when it isn't anime)
+  bool upscale_on = false;  // the owner has it turned on
   NextEpisode next;
 };
 
