@@ -143,9 +143,9 @@ const disc = (id, file) => ({
   }],
 });
 
-/** @param {number} i @param {number} total */
-function film(i, total) {
-  const base = /** @type {(typeof FILMS)[number]} */ (FILMS[i % FILMS.length]);
+/** @param {number} i @param {number} total @param {number} [skip] another server has other films under the same numbers */
+function film(i, total, skip = 0) {
+  const base = /** @type {(typeof FILMS)[number]} */ (FILMS[(i + skip) % FILMS.length]);
   const round = Math.floor(i / FILMS.length);
   const [title, year, genres, rating, days, resolution, hdr, poster, art, summary] = base;
   const id = 101 + i;
@@ -194,10 +194,10 @@ function film(i, total) {
   };
 }
 
-/** @param {{ movies?: number, pictures?: string, disc?: string }} [options] disc: a Matroska file, for the third movie @returns {{ server: import('node:http').Server, films: Record<string, any>[], shows: ReturnType<typeof show>[], asked: string[] }} */
-export function createPretendPlex({ movies = 18, pictures = '', disc: discFile = '' } = {}) {
+/** @param {{ movies?: number, pictures?: string, disc?: string, id?: string, skip?: number }} [options] disc: a Matroska file, for the third movie; id: the server's own @returns {{ server: import('node:http').Server, films: Record<string, any>[], shows: ReturnType<typeof show>[], asked: string[] }} */
+export function createPretendPlex({ movies = 18, pictures = '', disc: discFile = '', id: serverId = 'pretend-1', skip = 0 } = {}) {
   /** @type {Record<string, any>[]} */
-  const films = Array.from({ length: movies }, (_, i) => film(i, movies));
+  const films = Array.from({ length: movies }, (_, i) => film(i, movies, skip));
   if (films[0]) Object.assign(films[0], { viewOffset: 2_400_000, lastViewedAt: 2000 });
   if (films[2]) Object.assign(films[2].Media[0], disc(103, discFile));
   if (films[1]) films[1].Media[0].Part[0].Stream = films[1].Media[0].Part[0].Stream.filter((/** @type {any} */ s) => s.streamType !== 3);
@@ -241,6 +241,7 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
     const { pathname: path, searchParams: q } = url;
     const say = (/** @type {object} */ container) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ MediaContainer: container }));
     const none = (status = 404) => void res.writeHead(status).end();
+    if (path === '/identity') return say({ machineIdentifier: serverId });
     if (req.headers['x-plex-token'] !== TOKEN) return none(401);
     if (path.startsWith('/:/') || path.startsWith(STREAM) || req.method === 'PUT') asked.push(`${req.method} ${path}?${q}`);
 
@@ -357,4 +358,5 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   createPretendPlex({ movies: 260, pictures: process.argv[2], disc: process.argv[3] }).server.listen(32499, '127.0.0.1', () => console.log('A pretend Plex is on port 32499.'));
+  createPretendPlex({ movies: 40, pictures: process.argv[2], id: 'pretend-2', skip: 10 }).server.listen(32498, '127.0.0.1', () => console.log('Another one is on port 32498.'));
 }

@@ -71,17 +71,20 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     const convert = sound.convert || !others;
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
     const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, convert && !sound.trueHd?.on);
+    const here = await plex.here(media?.Part?.[0]);
+    // Out of an .mkv it takes going through the whole file, which only the PC's own disk is fast enough for.
+    const away = vision && !vision.why && !here && media.container === 'mkv';
     const all = languagesOf(sounds);
-    return { media, ...sound, convert, vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
+    return { media, here, ...sound, convert, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
   }
 
   /**
    * The file's tracks for an MP4 with its Dolby Vision, null when it needs none: the TV knows Dolby Vision in an .mp4, but plays an .mkv as HDR10.
    * @param {Awaited<ReturnType<typeof chosen>>} choice @returns {import('./vision.js').Source | null}
    */
-  function mp4Of({ media, sound, vision }) {
+  function mp4Of({ media, here, sound, vision }) {
     const picture = media && streams(media, 1)[0];
-    if (!vision || (vision.why && !vision.on) || media.container !== 'mkv' || !media.Part?.[0]?.file) return null;
+    if (!vision || (vision.why && !vision.on) || media.container !== 'mkv' || !here) return null;
     return { file: String(media.Part[0].file), picture: Number(picture?.index ?? 0), sound: sound ? Number(sound.index ?? 1) : -1 };
   }
 
@@ -95,9 +98,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     const file = String(media.Part?.[0]?.file ?? '');
     const key = `${what}/${index}/${file}`;
     const [mkv, mp4] = [media.container === 'mkv', ['mp4', 'mov'].includes(String(media.container))];
+    const own = plex.file(media.Part?.[0] ?? {});
     const find = async () => {
-      if (what === 'vision') return mkv ? (await openMatroska(file)).noDolbyVision : plainMp4(file);
-      return mkv ? (await openMatroska(file)).onlySound(index) : mp4 ? onlySoundOfMp4(file, index) : null;
+      if (what === 'vision') return mkv ? (await openMatroska(own)).noDolbyVision : plainMp4(own);
+      return mkv ? (await openMatroska(own)).onlySound(index) : mp4 ? onlySoundOfMp4(own, index) : null;
     };
     const found = patches.get(key) ?? find();
     patches.delete(key);
@@ -119,6 +123,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     const { media, sound } = await chosen(id, item);
     const file = media?.Part?.[0]?.file;
     if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
+    if (!(await plex.here(media.Part[0]))) throw problem("This video isn't on this PC, so it can't be upscaled.", 409);
     const [picture] = streams(media, 1);
     if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
@@ -250,7 +255,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
-        upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
+        upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,

@@ -70,12 +70,17 @@ const endOf = (all, i) => {
   return e > s ? e : (all.slice(i + 1, i + 20).find((x) => x.s > s)?.s ?? s + LAST_MS);
 };
 
-/** @param {string} file @param {Json} stream @param {number} from where the video is, ms @param {() => boolean} go @returns {Promise<Captions & { end: Promise<void> }>} */
-async function inside(file, stream, from, go) {
+/**
+ * @param {import('./matroska.js').File} file @param {Json} stream @param {number} from where the video is, ms @param {() => boolean} go
+ * @param {boolean} far its server is on the internet @returns {Promise<Captions & { end: Promise<void> }>}
+ */
+async function inside(file, stream, from, go, far) {
   const index = Number(stream.index);
   const video = await openMatroska(file).catch((e) => {
     throw e.status ? e : problem("The PC can't open this video's file to read its subtitles.", 404);
   });
+  // Without an index the whole video is read for them, which would take the line the video itself plays over.
+  if (far && !video.places(index).length) throw problem('These subtitles are inside a video that is far away, and they take too long to read. Look for others.', 409);
   const pictures = stream.codec === 'pgs';
   // Pictures are large: where the index says where they are, each is read when it is wanted.
   const places = pictures ? video.places(index) : [];
@@ -145,7 +150,7 @@ export function createCaptions({ plex }) {
         drop();
         return false;
       };
-      fresh.captions = stream.key ? beside(stream) : inside(String(media.Part[0].file ?? ''), stream, from, go);
+      fresh.captions = stream.key ? beside(stream) : plex.far().then((far) => inside(plex.file(media.Part[0]), stream, from, go, far));
       // One that couldn't be read is tried again next time.
       fresh.captions.then((c) => c.end).catch(drop);
       one = fresh;

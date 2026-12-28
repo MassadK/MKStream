@@ -11,8 +11,8 @@ const DAY_MS = 24 * 3600_000;
 export const picturesDir = (dataDir) =>
   process.platform === 'win32' && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'MKStream', 'pictures') : join(dataDir, 'pictures');
 
-/** @param {{ plex: import('./plex.js').Plex, dir: string, capBytes?: number }} options */
-export function createPictures({ plex, dir, capBytes = CAP_BYTES }) {
+/** @param {{ plex: import('./plex.js').Plex, dir: string, of?: string, capBytes?: number }} options of: which server's, as two may name theirs alike */
+export function createPictures({ plex, dir, of = '', capBytes = CAP_BYTES }) {
   /** @type {Map<string, Promise<Buffer>>} */
   const making = new Map();
   let made = 0;
@@ -54,7 +54,7 @@ export function createPictures({ plex, dir, capBytes = CAP_BYTES }) {
   return async function picture(source, size, { logo = false } = {}) {
     const side = (/** @type {string} */ name) => Math.min(MAX_SIDE, Math.max(1, Math.round(Number(size.get(name)) || 0)));
     const [w, h] = [side('w'), side('h')];
-    const key = createHash('sha1').update(`${source}|${w}x${h}|${logo}`).digest('hex');
+    const key = createHash('sha1').update(`${of && `${of}|`}${source}|${w}x${h}|${logo}`).digest('hex');
     const file = join(dir, key);
     const kept = await readFile(file).catch(() => null);
     if (kept?.length) {
