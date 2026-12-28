@@ -8,14 +8,15 @@ import { spawn as spawnProgram } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDoorway } from './doorway.js';
 import { createStore } from './store.js';
 import { createCutter } from './ts-pieces.js';
 
 /** @typedef {ReturnType<typeof createUpscale>} Upscale */
 /** @typedef {import('node:child_process').ChildProcess} Program */
 /**
- * @typedef {{ id: string, file: string, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null }} Video
- *   picture and sound.index: the tracks' numbers in the file, -1 when Plex hasn't looked into it: the first one then
+ * @typedef {{ id: string, file: string | import('./doorway.js').Relay, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null }} Video
+ *   id: no other video's, on any server; file: its path, or the way to read it from another server; picture and sound.index: the tracks' numbers in the file, -1 when Plex hasn't looked into it: the first one then
  */
 /** @typedef {{ frames: number, rate: [number, number], perPiece: number, count: number }} Plan rate: frames a second, as a fraction */
 
@@ -91,12 +92,15 @@ const QUIET = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
 /** A quarter of a second through everything that is needed: whether this PC can do it. @param {string} encoder @param {string[]} settings */
 const trialArgs = (encoder, settings) => [...QUIET, ...CARD, '-f', 'lavfi', '-i', 'color=s=640x360:r=24:d=0.25', '-vf', enlarge, '-c:v', encoder, ...settings, '-bsf:v', LABELS, '-f', 'null', '-'];
 
+/** Reading over the network goes on after a short break, and doesn't hang for ever. */
+const OVER_NETWORK = ['-reconnect', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5', '-rw_timeout', '30000000'];
+
 /**
  * ffmpeg's orders for the video from one piece on, sent to its output. It runs in the shader's folder, so no Windows path, with
  * its colon, goes into the filter.
- * @param {Video} video @param {Plan} plan @param {number} first the piece @param {string} encoder @param {string[]} settings
+ * @param {Omit<Video, 'file'>} video @param {string} input its path or address @param {Plan} plan @param {number} first the piece @param {string} encoder @param {string[]} settings
  */
-export function makeArgs(video, plan, first, encoder, settings) {
+export function makeArgs(video, input, plan, first, encoder, settings) {
   const skipped = first * plan.perPiece;
   const at = seconds(plan, skipped);
   const { sound } = video;
@@ -107,7 +111,8 @@ export function makeArgs(video, plan, first, encoder, settings) {
     ...CARD,
     // Files round their times to the millisecond: a little earlier, or the first picture is missed.
     ...(first > 0 ? ['-ss', (at - 0.002).toFixed(6)] : []),
-    '-i', video.file,
+    ...(/^https?:/.test(input) ? OVER_NETWORK : []),
+    '-i', input,
     '-map', video.picture < 0 ? '0:v:0' : `0:${video.picture}`,
     ...(sound ? ['-map', sound.index < 0 ? '0:a:0?' : `0:${sound.index}`] : []),
     '-map_metadata', '-1', '-map_chapters', '-1',
@@ -134,6 +139,7 @@ const lastWords = (text) => (text.split(/\r?\n|\r/).map((l) => l.trim()).filter(
 export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, args, cwd) => spawnProgram(program, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) }) {
   const folder = join(dataDir, 'upscale');
   const wanted = createStore(join(dataDir, 'upscale.json'), { on: false });
+  const doorway = createDoorway();
 
   /** @type {{ at: number, program: string, encoder: string, why: string } | undefined} */
   let able;
@@ -212,7 +218,8 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     if (!encoder) throw problem(`The PC can't upscale: ${why}`, 503);
     stop();
     const plan = planOf(video);
-    const child = spawn(program, makeArgs(video, plan, first, encoder, encoders[encoder] ?? []), folder);
+    const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
+    const child = spawn(program, makeArgs(video, input, plan, first, encoder, encoders[encoder] ?? []), folder);
     /** @type {Run} */
     const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
     now = run;
@@ -222,7 +229,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
       pace(run);
     });
     child.stdout?.on('data', (/** @type {Buffer} */ d) => now === run && cutter.add(d));
-    child.stderr?.on('data', (d) => (run.said = (run.said + d).slice(-4000)));
+    child.stderr?.on('data', (d) => (run.said = (run.said + d).slice(-4000).replaceAll(input, 'the video')));
     child.on('error', (e) => (run.said += `\n${e.message}`));
     child.on('close', (code) => {
       if (now !== run) return;
@@ -295,6 +302,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     close() {
       clearInterval(idle);
       stop();
+      doorway.close();
     },
   };
 }
