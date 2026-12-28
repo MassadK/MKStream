@@ -4,8 +4,9 @@ import { extrasOf, problem } from './details.js';
 import { openMatroska } from './matroska.js';
 import { plainMp4 } from './mp4.js';
 import { pickSound } from './sound.js';
+import { statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
-import { bestMedia, resolutionText, streams } from './words.js';
+import { bestMedia, hdrText, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
@@ -106,7 +107,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions }, 
       const what = extra === '' ? item : extrasOf(item)[Number(extra)];
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
-      const convert = extra === '' && (await chosen(id, item)).convert;
+      const { sound, convert, vision } = extra === '' ? await chosen(id, item) : { sound: streams(media, 2)[0], convert: false, vision: null };
+      const withoutVision = !!vision && !vision.on;
       const own = `${id}${extra === '' ? '' : `/extra/${extra}`}`;
       const subtitles = extra === '' ? captionsOf(media) : [];
       return {
@@ -121,7 +123,9 @@ export function createPlayback({ plex, tools: { streams: converted, captions }, 
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: '',
-        subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred })),
+        subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred, source: s.source, picture: s.picture })),
+        hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
+        stats: statsOf(media, sound, convert, withoutVision),
       };
     },
 

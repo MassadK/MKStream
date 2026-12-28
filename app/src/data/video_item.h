@@ -4,13 +4,19 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace data {
 
+// Where subtitles come from: a file the owner put beside the video, a track inside it, or a site.
+enum class SubtitleSource { File, Video, Internet };
+
 struct SubtitleTrack {
   std::string path, label;
   bool preferred = false;  // worth turning on by itself
+  SubtitleSource source = SubtitleSource::File;
+  bool picture = false;  // pictures of the text, as on a disc
 };
 
 // The episode after this one.
@@ -28,7 +34,9 @@ struct VideoItem {
   int width = 0, height = 0;  // 0 when the PC doesn't know: the TV's player says
   int64_t duration_ms = 0;    // the same
   int64_t resume_ms = 0;      // where it was left
+  bool hdr = false;
   std::vector<SubtitleTrack> subtitles;
+  std::vector<std::pair<std::string, std::string>> stats;  // the small print: "Bitrate", "58.2 Mbps"
   int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it
   int64_t credits_ms = 0;                      // where the credits begin, 0 the same
   NextEpisode next;

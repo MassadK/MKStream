@@ -176,15 +176,16 @@ function film(i, total) {
       id: 800 + n, tag, role: ['Anders', 'Ruth', 'The keeper', 'Ida', 'Ferry clerk', 'Police officer', 'A guest', 'The captain'][n], ...(n < 7 ? { thumb: `https://faces.test/c${n + 1}.jpg` } : {}),
     })),
     Media: [{
-      videoResolution: resolution, videoCodec: resolution === '4k' ? 'hevc' : 'h264', audioCodec: 'eac3', width: 1280, height: 720, container: 'mp4',
+      videoResolution: resolution, videoCodec: resolution === '4k' ? 'hevc' : 'h264', audioCodec: 'eac3', width: 1280, height: 720, container: 'mp4', bitrate: 24_150,
       Part: [{
         key: `/library/parts/${id}/1/file.mp4`, file: `D:\\Movies\\${title} (${year})\\${title}.mp4`, size: 9_400_000_000,
         Stream: [
-          { id: id * 10, streamType: 1, codec: 'hevc', ...(hdr ? { colorTrc: 'smpte2084' } : {}) },
+          { id: id * 10, streamType: 1, codec: 'hevc', bitDepth: 10, frameRate: 23.976, bitrate: 23_500, ...(hdr ? { colorTrc: 'smpte2084' } : {}) },
           { id: id * 10 + 1, streamType: 2, codec: i === 1 ? 'dca' : 'eac3', language: 'English', channels: 6, selected: true },
           { id: id * 10 + 2, streamType: 2, codec: 'aac', language: 'French', channels: 2 },
           { id: id * 10 + 3, streamType: 3, codec: 'srt', language: 'English', key: `/library/streams/${id * 10 + 3}?en` },
           { id: id * 10 + 4, streamType: 3, codec: 'srt', language: 'Arabic', key: `/library/streams/${id * 10 + 4}?ar` },
+          { id: id * 10 + 6, streamType: 3, codec: 'srt', language: 'Arabic', key: `/library/streams/${id * 10 + 6}?ar`, providerTitle: 'OpenSubtitles' },
           { id: id * 10 + 5, streamType: 3, codec: 'pgs', language: 'French' },
         ],
       }],

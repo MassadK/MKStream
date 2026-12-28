@@ -28,6 +28,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
+  Each says its `source`: `file` beside the video, `video` inside it, `internet` when Plex downloaded it.
+- How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
+  `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
+- The player's small print is `lib/stats.js` (what Plex knows of the file) and what the TV's player says (`PlayerScreen::stats`).
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

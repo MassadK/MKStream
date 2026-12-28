@@ -57,6 +57,10 @@ class Video {
   // The clip's length as the TV's player reports it (0 until it does; for a trailer the PC doesn't measure).
   int64_t duration_ms() const { return duration_ms_; }
 
+  // The picture's size as the TV's player decodes it, 0 until it says.
+  int seen_width() const { return seen_w_; }
+  int seen_height() const { return seen_h_; }
+
   // Called from LG's luna thread.
   void on_message(const char* kind, const std::string& json);
   // LG's player answered an unload (of any generation): the decoder it held is being given back.

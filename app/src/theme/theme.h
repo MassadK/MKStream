@@ -8,6 +8,7 @@ namespace theme {
 
 struct Color {
   uint8_t r, g, b, a;
+  constexpr bool operator==(const Color&) const = default;
   constexpr Color with_alpha(uint8_t na) const { return {r, g, b, na}; }
 };
 
@@ -30,7 +31,8 @@ constexpr Color kFaint = hex(0x6b7276);            // there when looked for, lik
 constexpr Color kOnWhite = hex(0x4b5256);          // the second line on a selected (white) row
 constexpr Color kBlack = hex(0x000000);
 
-enum class Font : uint8_t { Regular, Medium, SemiBold, Count };
+// Round and Classic are for subtitles only.
+enum class Font : uint8_t { Regular, Medium, SemiBold, Round, Classic, Count };
 
 // Where a screen's content sits.
 constexpr float kContentX = 172.f;

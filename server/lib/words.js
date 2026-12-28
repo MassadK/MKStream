@@ -60,19 +60,25 @@ export const streams = (media, type) => (media.Part?.[0]?.Stream ?? []).filter((
 
 export const DOLBY_VISION = 'Dolby Vision';
 
-/** @param {Json | undefined} video */
-export function hdrText(video) {
+/** @param {Json | undefined} video @param {boolean} [withoutVision] with its Dolby Vision hidden */
+export function hdrText(video, withoutVision = false) {
   if (!video) return '';
-  if (video.DOVIPresent) return DOLBY_VISION;
+  if (video.DOVIPresent && !withoutVision) return DOLBY_VISION;
   if (video.colorTrc === 'smpte2084') return 'HDR10';
   return video.colorTrc === 'arib-std-b67' ? 'HLG' : '';
+}
+
+/** "HEVC", "" when Plex doesn't know. @param {Json} media */
+export function pictureCodec(media) {
+  const codec = String(media.videoCodec ?? '');
+  return PICTURE_CODECS[/** @type {keyof typeof PICTURE_CODECS} */ (codec)] ?? codec.toUpperCase();
 }
 
 /** 2 → "stereo", 6 → "5.1". @param {number} n */
 export const channelsText = (n) => ({ 1: 'mono', 2: 'stereo', 6: '5.1', 7: '6.1', 8: '7.1' })[n] ?? '';
 
 /** "English TrueHD Atmos 7.1". @param {Json} s */
-function soundText(s) {
+export function soundText(s) {
   const codec = SOUND_CODECS[/** @type {keyof typeof SOUND_CODECS} */ (String(s.codec))] ?? '';
   const atmos = codec && /atmos/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`) ? 'Atmos' : '';
   return [s.language ?? 'Unknown', codec, atmos, channelsText(s.channels)].filter(Boolean).join(' ');
@@ -87,8 +93,7 @@ export function fileFacts(item) {
   const rows = [];
   if (media) {
     const [video] = streams(media, 1);
-    const codec = String(media.videoCodec ?? '');
-    rows.push(['Picture', joined([resolutionText(media), hdrText(video), PICTURE_CODECS[/** @type {keyof typeof PICTURE_CODECS} */ (codec)] ?? codec.toUpperCase()])]);
+    rows.push(['Picture', joined([resolutionText(media), hdrText(video), pictureCodec(media)])]);
     rows.push(['Sound', joined(streams(media, 2).map(soundText))]);
     rows.push(['Subtitles', joined(streams(media, 3).map((s) => s.language ?? 'Unknown')) || 'None']);
     const size = (media.Part ?? []).reduce((/** @type {number} */ n, /** @type {Json} */ p) => n + Number(p.size ?? 0), 0);

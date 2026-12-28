@@ -59,9 +59,9 @@ void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view
   c.icons.draw(c.r, icon, {std::round(r.x + (r.w - s) / 2), std::round(r.y + (r.h - s) / 2), s, s}, ink);
 }
 
-float side_panel(Ctx& c, float w, std::string_view title) {
+float side_panel(Ctx& c, float w, std::string_view title, bool dim) {
   const float x = kScreenW - w;
-  c.r.rect({0, 0, kScreenW, kScreenH}, hex(0x080a0b, 115));
+  if (dim) c.r.rect({0, 0, kScreenW, kScreenH}, hex(0x080a0b, 115));
   c.r.gradient({x - 80, 0, 80, kScreenH}, Dir::Right, {{0, kBlack.with_alpha(0)}, {1, kBlack.with_alpha(110)}});
   c.r.rect({x, 0, w, kScreenH}, kSheet);
   c.text.draw(c.r, {Font::SemiBold, 38, kWhite, 57}, x + kPanelPad, 70, title, w - 2 * kPanelPad);
@@ -113,17 +113,64 @@ void clock(Ctx& c, float right, float y, float size) {
   c.text.draw(c.r, st, right - c.text.measure(st, s), y, s);
 }
 
-void subtitle(Ctx& c, std::string_view text, float bottom) {
+namespace {
+// Each font draws its letters at another size for the same number: `latin` and `arabic` bring them level.
+struct SubtitleFace {
+  Font font;
+  float latin, arabic;
+};
+SubtitleFace face_of(data::SubtitleFont f) {
+  switch (f) {
+    case data::SubtitleFont::Round: return {Font::Round, 48, 52};
+    case data::SubtitleFont::Classic: return {Font::Classic, 52, 56};
+    case data::SubtitleFont::Clean: break;
+  }
+  return {Font::Medium, 44, 52};
+}
+}  // namespace
+
+void subtitle_sample(Ctx& c, data::SubtitleFont font, Color ink, float cx, float y) {
+  const auto f = face_of(font);
+  const gfx::TextStyle latin{f.font, f.latin * 0.62f, ink, 50}, arabic{f.font, f.arabic * 0.62f, ink, 50, gfx::Flow::RightToLeft};
+  constexpr std::string_view kLatin = "Aa", kArabic = "أبج";
+  constexpr float gap = 10;
+  const float w = c.text.measure(latin, kLatin), all = w + gap + c.text.measure(arabic, kArabic);
+  c.text.draw(c.r, latin, cx - all / 2, y, kLatin);
+  c.text.draw(c.r, arabic, cx - all / 2 + w + gap, y, kArabic);
+}
+
+void small_print(Ctx& c, const std::vector<std::pair<std::string, std::string>>& rows, float right, float bottom) {
+  if (rows.empty()) return;
+  constexpr float kLine = 24, kPad = 14, kGap = 14, kMost = 520;
+  const gfx::TextStyle name{Font::Regular, 16, kMuted, kLine}, value{Font::Medium, 16, kWhite, kLine};
+  float names = 0, values = 0;
+  for (const auto& [n, v] : rows) {
+    names = std::max(names, c.text.measure(name, n));
+    values = std::max(values, c.text.measure(value, v));
+  }
+  values = std::min(values, kMost);
+  const float w = std::ceil(names + kGap + values) + 2 * kPad, h = kLine * static_cast<float>(rows.size()) + 2 * kPad;
+  const Rect box{right - w, bottom - h, w, h};
+  c.r.rect(box, hex(0x060809, 190), 14);
+  float y = box.y + kPad;
+  for (const auto& [n, v] : rows) {
+    c.text.draw(c.r, name, box.x + kPad, y, n);
+    c.text.draw(c.r, value, box.x + kPad + names + kGap, y, v, kMost);
+    y += kLine;
+  }
+}
+
+void subtitle(Ctx& c, std::string_view text, const SubtitlePlace& at, data::SubtitleFont font, Color ink) {
   if (text.empty()) return;
-  constexpr float kMaxW = 1400;
+  const auto face = face_of(font);
   const bool rtl = text::has_rtl(text);
   // Arabic letters are smaller for the same size, so they are set larger.
-  gfx::TextStyle st{Font::Medium, rtl ? 52.f : 44.f, kWhite, rtl ? 74.f : 58.f, rtl ? gfx::Flow::RightToLeft : gfx::Flow::Auto};
-  const auto lines = c.text.wrap(st, kMaxW, text);
-  float y = bottom - st.line_height * static_cast<float>(lines.size());
+  gfx::TextStyle st{face.font, rtl ? face.arabic : face.latin, ink, rtl ? 74.f : 58.f, rtl ? gfx::Flow::RightToLeft : gfx::Flow::Auto};
+  const auto lines = c.text.wrap(st, at.width, text);
+  float y = at.bottom - st.line_height * static_cast<float>(lines.size());
   gfx::TextStyle edge = st;
   for (const auto& line : lines) {
-    const float x = std::round((kScreenW - c.text.measure(st, line)) / 2);
+    const float x = std::round(at.middle - c.text.measure(st, line) / 2);
     // A soft shadow under a firm outline.
     edge.color = kBlack.with_alpha(40);
     for (int i = 0; i < 12; ++i) {
@@ -138,11 +185,11 @@ void subtitle(Ctx& c, std::string_view text, float bottom) {
   }
 }
 
-void subtitle_picture(Ctx& c, const gfx::Texture& t, float bottom) {
+void subtitle_picture(Ctx& c, const gfx::Texture& t, const SubtitlePlace& at, Color tint) {
   // Made for a screen of this size; a larger one is brought back to it.
-  const float k = std::min(1.f, 1700.f / static_cast<float>(std::max(1, t.w)));
+  const float k = std::min(1.f, (at.width + 300) / static_cast<float>(std::max(1, t.w)));
   const float w = std::round(static_cast<float>(t.w) * k), h = std::round(static_cast<float>(t.h) * k);
-  c.r.image({std::round((kScreenW - w) / 2), std::round(bottom - h), w, h}, t, gfx::cover_uv(t.w, t.h, w, h), 0, kWhite);
+  c.r.image({std::round(at.middle - w / 2), std::round(at.bottom - h), w, h}, t, gfx::cover_uv(t.w, t.h, w, h), 0, tint);
 }
 
 void Toast::draw(Ctx& c) {

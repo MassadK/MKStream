@@ -4,11 +4,13 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/screen.h"
 #include "app/services.h"
 #include "data/cues.h"
+#include "data/subtitle_look.h"
 #include "data/video_item.h"
 
 namespace features {
@@ -24,14 +26,17 @@ class PlayerScreen : public app::Screen {
   void draw(ui::Ctx& c) override;
   app::Outcome input(ui::Ctx& c, const platform::Input& in) override;
   app::Outcome poll() override;
+  void back_on_top() override;
 
  private:
-  enum class Btn { Subtitles, Back10, Play, Forward10, Service };
+  enum class Btn { Subtitles, Back10, Play, Forward10, Stats, Service };
   struct Placed {
     Btn id;
     ui::Rect box;
   };
-  static const std::vector<Placed>& buttons();
+  // One row, play in the exact middle of the screen. Which ones there are depends on the video.
+  std::vector<Placed> buttons() const;
+  void select(Btn b);
   std::string label(Btn b) const;
 
   void start(int64_t at_ms);
@@ -50,7 +55,10 @@ class PlayerScreen : public app::Screen {
   void choose_subtitles(int track);  // -1 = off
   void ask_cues();                   // its lines from the PC, and again while it still finds more
   int usual_subtitles() const;       // what the owner chose before, else Arabic or English
-  void draw_subtitles(ui::Ctx& c, float bottom);
+  void draw_subtitles(ui::Ctx& c, const ui::SubtitlePlace& at);
+  void draw_beside_panel(ui::Ctx& c);  // what stays while the subtitles' panel is open
+  std::vector<std::pair<std::string, std::string>> stats() const;
+  void save_look();
   // Tells the PC where the video is, so Plex can go on from there on any device.
   void report(const char* state);
   int64_t length_ms() const;
@@ -71,6 +79,10 @@ class PlayerScreen : public app::Screen {
   float cues_again_at_ = 0;       // when to ask for the rest
   std::string wanted_, note_;     // the label the owner chose; a message to show
   bool subtitles_off_ = false;    // the owner turned them off
+  data::SubtitleLook look_;
+  std::string saved_look_;        // as the PC has it, "" until it said
+  bool panel_ = false;            // the subtitles' panel is open
+  bool stats_ = false;            // the small print is on
 
   bool controls_ = true;
   float shown_at_ = -1;        // when the controls were last used; -1 = not drawn yet

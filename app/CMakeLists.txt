@@ -60,6 +60,7 @@ add_library(mks_core STATIC
   src/data/picture_size.cpp
   src/data/seek.cpp
   src/data/shows.cpp
+  src/data/subtitle_look.cpp
   src/data/video_item.cpp
   src/data/worker.cpp
   src/gfx/path.cpp
@@ -80,6 +81,7 @@ add_executable(mkstream
   src/app/server.cpp
   src/data/images.cpp
   src/data/reporter.cpp
+  src/features/color_picker.cpp
   src/features/filter_panel.cpp
   src/features/format_switches.cpp
   src/features/keyboard.cpp
@@ -93,7 +95,7 @@ add_executable(mkstream
   src/features/settings.cpp
   src/features/show.cpp
   src/features/sign_in.cpp
-  src/features/subtitle_list.cpp
+  src/features/subtitle_panel.cpp
   src/features/title.cpp
   src/features/title_details.cpp
   src/features/welcome.cpp
@@ -140,6 +142,7 @@ else ()
     tests/test_service_menu.cpp
     tests/test_shows.cpp
     tests/test_strip.cpp
+    tests/test_subtitle_look.cpp
     tests/test_text.cpp
     tests/test_worker.cpp
     src/platform/luna.cpp

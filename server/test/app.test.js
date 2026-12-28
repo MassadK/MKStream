@@ -61,7 +61,7 @@ test('your own video in data/test-video takes the place of the sample', async ()
   await writeFile(join(own, 'My film.ara.srt'), '1\n00:00:01,000 --> 00:00:02,000\nنعم\n');
   const v = await (await fetch(`${base}/api/test-video`)).json();
   assert.equal(v.title, 'My film');
-  assert.deepEqual(v.subtitles, [{ path: '/api/subtitles/0', label: 'Arabic' }]);
+  assert.deepEqual(v.subtitles, [{ path: '/api/subtitles/0', label: 'Arabic', source: 'file' }]);
   assert.equal(await (await fetch(`${base}/media/test-video`)).text(), 'film');
   await rm(own, { recursive: true });
 });
