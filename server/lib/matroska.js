@@ -1,0 +1,248 @@
+// Reading the subtitles inside a Matroska file (.mkv) without reading the rest of it: most files keep an index of where
+// each line is. One without the index is read through from its start, which takes as long as the disk does.
+import { open } from 'node:fs/promises';
+import { inflateSync } from 'node:zlib';
+
+/** @typedef {{ number: number, type: number, codec: string, prefix: Buffer, packed: boolean }} Track */
+/** @typedef {{ s: number, e: number, data: Buffer }} Packet one subtitle: from, to (0 when the file doesn't say), what it holds */
+/** @typedef {{ id: number, at: number, size: number }} Element at: where its contents begin; size: Infinity when not said */
+
+const ID = {
+  Segment: 0x18538067, SeekHead: 0x114d9b74, Seek: 0x4dbb, SeekID: 0x53ab, SeekPosition: 0x53ac,
+  Info: 0x1549a966, TimestampScale: 0x2ad7b1,
+  Tracks: 0x1654ae6b, TrackEntry: 0xae, TrackNumber: 0xd7, TrackType: 0x83, CodecID: 0x86,
+  ContentEncodings: 0x6d80, ContentEncoding: 0x6240, ContentCompression: 0x5034, ContentCompAlgo: 0x4254, ContentCompSettings: 0x4255,
+  Cues: 0x1c53bb6b, CuePoint: 0xbb, CueTime: 0xb3, CueTrackPositions: 0xb7, CueTrack: 0xf7, CueClusterPosition: 0xf1, CueRelativePosition: 0xf0,
+  Cluster: 0x1f43b675, Timestamp: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1, BlockDuration: 0x9b,
+};
+const SUBTITLES = 17;
+const WINDOW = 256 * 1024;
+/** Enough for a line of text and what stands around it. */
+const NEAR = 4 * 1024;
+const AT_ONCE = 8;
+/** Larger than any subtitle, or any index. */
+const TOO_BIG = 256 * 1024 * 1024;
+
+const broken = () => Object.assign(new Error("The subtitles inside this file can't be read."), { status: 422 });
+
+/** A number as Matroska packs it: how long it is stands in its first bits. @param {Buffer} b @param {number} at @param {boolean} marked keep those bits, as in ids */
+function packed(b, at, marked) {
+  const first = b[at];
+  if (!first) return null;
+  const length = Math.clz32(first) - 23;
+  if (at + length > b.length) return null;
+  let value = marked ? first : first & (0xff >> length);
+  let unknown = !marked && value === 0xff >> length;
+  for (let i = 1; i < length; i++) {
+    const byte = /** @type {number} */ (b[at + i]);
+    value = value * 256 + byte;
+    unknown &&= byte === 0xff;
+  }
+  return { value: unknown ? Infinity : value, length };
+}
+
+/** @param {Buffer} b @param {number} at @param {number} start where b begins in the file @returns {Element | null} */
+function header(b, at, start) {
+  const id = packed(b, at, true);
+  const size = id && packed(b, at + id.length, false);
+  return size ? { id: id.value, at: start + at + id.length + size.length, size: size.value } : null;
+}
+
+/** What is inside an element that was read whole. @param {Buffer} b @returns {Generator<{ id: number, data: Buffer }>} */
+function* inside(b) {
+  for (let at = 0; at < b.length; ) {
+    const h = header(b, at, 0);
+    if (!h || h.at + h.size > b.length) return;
+    yield { id: h.id, data: b.subarray(h.at, h.at + h.size) };
+    at = h.at + h.size;
+  }
+}
+
+const number = (/** @type {Buffer} */ b) => b.reduce((n, byte) => n * 256 + byte, 0);
+/** @param {Buffer} b @param {number} id */
+const child = (b, id) => [...inside(b)].find((x) => x.id === id)?.data;
+
+/** @param {Buffer} entry @returns {Track} */
+function track(entry) {
+  const t = { number: 0, type: 0, codec: '', prefix: Buffer.alloc(0), packed: false };
+  for (const { id, data } of inside(entry)) {
+    if (id === ID.TrackNumber) t.number = number(data);
+    else if (id === ID.TrackType) t.type = number(data);
+    else if (id === ID.CodecID) t.codec = data.toString('latin1').replace(/\0+$/, '');
+    else if (id === ID.ContentEncodings) {
+      const how = child(child(data, ID.ContentEncoding) ?? Buffer.alloc(0), ID.ContentCompression);
+      if (!how) continue;
+      const kind = number(child(how, ID.ContentCompAlgo) ?? Buffer.alloc(0));
+      if (kind === 0) t.packed = true;
+      else if (kind === 3) t.prefix = Buffer.from(child(how, ID.ContentCompSettings) ?? '');
+    }
+  }
+  return t;
+}
+
+/** @param {string} file */
+export async function openMatroska(file) {
+  const handle = await open(file, 'r');
+  const { size: end } = await handle.stat();
+
+  /** @param {number} at @param {number} length @returns {Promise<Buffer>} shorter at the end of the file */
+  async function read(at, length) {
+    const b = Buffer.allocUnsafe(Math.max(0, Math.min(length, end - at)));
+    let got = 0;
+    while (got < b.length) {
+      const { bytesRead } = await handle.read(b, got, b.length - got, at + got);
+      if (!bytesRead) break;
+      got += bytesRead;
+    }
+    return b.subarray(0, got);
+  }
+
+  let near = { at: 0, b: Buffer.alloc(0) };
+  /** The element that begins here, keeping what was read around it for the next one. @param {number} at */
+  async function element(at) {
+    if (at < near.at || at + 12 > near.at + near.b.length) near = { at, b: await read(at, WINDOW) };
+    return header(near.b, at - near.at, near.at);
+  }
+  /** @param {Element} e */
+  async function whole(e) {
+    if (e.size > TOO_BIG) throw broken();
+    if (e.at >= near.at && e.at + e.size <= near.at + near.b.length) return near.b.subarray(e.at - near.at, e.at - near.at + e.size);
+    return read(e.at, e.size);
+  }
+
+  try {
+    const top = await element(0);
+    const segment = top && (await element(top.at + top.size));
+    if (segment?.id !== ID.Segment) throw broken();
+
+    // The parts wanted stand before the first picture, or the list there says where they are.
+    /** @type {Map<number, Element>} */
+    const parts = new Map();
+    let first = 0;
+    for (let at = segment.at; at < end; ) {
+      const e = await element(at);
+      if (!e) break;
+      if (e.id === ID.Cluster) {
+        first = at;
+        break;
+      }
+      parts.set(e.id, e);
+      at = e.at + e.size;
+    }
+    const list = parts.get(ID.SeekHead);
+    for (const seek of list ? inside(await whole(list)) : []) {
+      const [id, at] = [child(seek.data, ID.SeekID), child(seek.data, ID.SeekPosition)];
+      if (!id || !at || parts.has(number(id))) continue;
+      const e = await element(segment.at + number(at));
+      if (e && e.id === number(id)) parts.set(e.id, e);
+    }
+
+    /** @param {number} id */
+    const part = async (id) => {
+      const e = parts.get(id);
+      return e ? whole(e) : Buffer.alloc(0);
+    };
+    const scale = number(child(await part(ID.Info), ID.TimestampScale) ?? Buffer.alloc(0)) || 1_000_000;
+    const ms = (/** @type {number} */ ticks) => Math.round((ticks * scale) / 1e6);
+    const tracks = [...inside(await part(ID.Tracks))].filter((x) => x.id === ID.TrackEntry).map((x) => track(x.data));
+
+    /** Its packet when a block is of the track. @param {Buffer} b @param {number} time the cluster's @param {number} lasts ticks @param {Track} t @returns {Packet | null} */
+    const packet = (b, time, lasts, t) => {
+      const n = packed(b, 0, false);
+      if (n?.value !== t.number || b.length < n.length + 3) return null;
+      const from = time + b.readInt16BE(n.length);
+      const body = b.subarray(n.length + 3);
+      return { s: ms(from), e: lasts ? ms(from + lasts) : 0, data: t.packed ? inflateSync(body) : Buffer.concat([t.prefix, body]) };
+    };
+    /** @param {Buffer} group @param {number} time @param {Track} t */
+    const grouped = (group, time, t) => packet(child(group, ID.Block) ?? Buffer.alloc(0), time, number(child(group, ID.BlockDuration) ?? Buffer.alloc(0)), t);
+
+    /** Where the index says the track's packets are. @param {Track} t */
+    async function indexed(t) {
+      const found = [];
+      for (const point of inside(await part(ID.Cues))) {
+        if (point.id !== ID.CuePoint) continue;
+        const time = number(child(point.data, ID.CueTime) ?? Buffer.alloc(0));
+        for (const { id, data } of inside(point.data)) {
+          if (id !== ID.CueTrackPositions || number(child(data, ID.CueTrack) ?? Buffer.alloc(0)) !== t.number) continue;
+          const [cluster, within] = [child(data, ID.CueClusterPosition), child(data, ID.CueRelativePosition)];
+          // Without the place inside the cluster the index doesn't help enough.
+          if (!cluster || !within) return [];
+          found.push({ time, cluster: segment.at + number(cluster), within: number(within) });
+        }
+      }
+      return found;
+    }
+
+    /** @param {{ time: number, cluster: number, within: number }} place @param {Track} t */
+    async function at(place, t) {
+      const c = header(await read(place.cluster, 12), 0, place.cluster);
+      if (c?.id !== ID.Cluster) throw broken();
+      const start = c.at + place.within;
+      const b = await read(start, NEAR);
+      const h = header(b, 0, start);
+      if (!h || (h.id !== ID.BlockGroup && h.id !== ID.SimpleBlock) || h.size > TOO_BIG) throw broken();
+      const from = h.at - start;
+      const body = from + h.size <= b.length ? b.subarray(from, from + h.size) : await read(h.at, h.size);
+      const p = h.id === ID.BlockGroup ? grouped(body, 0, t) : packet(body, 0, 0, t);
+      if (!p) return null;
+      // The index has the time itself; the block's is counted from its cluster's.
+      const s = ms(place.time);
+      return { s, e: p.e ? s + (p.e - p.s) : 0, data: p.data };
+    }
+
+    /** Every packet of the track, from the file's start to its end. @param {Track} t */
+    async function through(t) {
+      /** @type {Packet[]} */
+      const packets = [];
+      let time = 0;
+      for (let pos = first; first && pos < end; ) {
+        const e = await element(pos);
+        if (!e) break;
+        if (e.id === ID.Cluster) {
+          pos = e.at;
+          continue;
+        }
+        if (e.id === ID.Timestamp) time = number(await whole(e));
+        else if (e.id === ID.SimpleBlock || e.id === ID.BlockGroup) {
+          // Which track it is of stands at its very start, so another one's pictures and sound are skipped.
+          const inner = e.id === ID.BlockGroup ? await element(e.at) : e;
+          const which = inner && (inner.at + 8 <= near.at + near.b.length && inner.at >= near.at ? packed(near.b, inner.at - near.at, false) : packed(await read(inner.at, 8), 0, false));
+          if (which?.value === t.number || (inner && e.id === ID.BlockGroup && inner.id !== ID.Block)) {
+            const p = e.id === ID.BlockGroup ? grouped(await whole(e), time, t) : packet(await whole(e), time, 0, t);
+            if (p) packets.push(p);
+          }
+        }
+        pos = e.at + e.size;
+      }
+      return packets;
+    }
+
+    return {
+      tracks,
+      close: () => handle.close(),
+      /** @param {Track} t */
+      hasIndex: async (t) => (await indexed(t)).length > 0,
+
+      /** The subtitles of one track, in order. @param {number} index its place among all the file's tracks @returns {Promise<{ codec: string, packets: Packet[] }>} */
+      async subtitles(index) {
+        const t = tracks[index];
+        if (t?.type !== SUBTITLES) throw broken();
+        const places = await indexed(t);
+        if (!places.length) return { codec: t.codec, packets: await through(t) };
+        /** @type {(Packet | null)[]} */
+        const packets = new Array(places.length).fill(null);
+        let next = 0;
+        await Promise.all(
+          Array.from({ length: AT_ONCE }, async () => {
+            for (let i = next++; i < places.length; i = next++) packets[i] = await at(/** @type {(typeof places)[number]} */ (places[i]), t);
+          }),
+        );
+        return { codec: t.codec, packets: packets.filter((p) => p !== null) };
+      },
+    };
+  } catch (e) {
+    await handle.close();
+    throw e;
+  }
+}
