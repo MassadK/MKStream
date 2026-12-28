@@ -24,6 +24,7 @@ struct SubtitleTrack {
 // Subtitles a site has for the video. They join its own once the owner picks them.
 struct SubtitleFind {
   std::string id, label;
+  std::string site;     // "SubDL", empty when it came through Plex
   std::string release;  // which version of the video they were made for: "BluRay.x264"
   bool sure = false;    // for this very file
 };

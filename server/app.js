@@ -3,12 +3,14 @@
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { createLibrary } from './lib/library.js';
+import { homeAddresses } from './lib/home-addresses.js';
 import { sendFile } from './lib/media.js';
 import { picturesDir } from './lib/pictures.js';
 import { createPlex } from './lib/plex.js';
 import { readBody, sendJson, sendList, sendPicture, sendPiece } from './lib/reply.js';
 import { createServers } from './lib/servers.js';
 import { createSubtitleLook } from './lib/subtitle-look.js';
+import { createSubtitleSites } from './lib/subtitle-sites.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
@@ -24,7 +26,7 @@ const AHEAD_MS = 60_000;
 /**
  * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
  *   plex?: import('./lib/plex.js').HomePlex, pictures?: string,
- *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, ahead?: boolean }} options pictures: the folder they are kept in; ahead: get things ready before they are asked for
+ *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, sites?: import('./lib/subtitle-sites.js').SubtitleSites, ahead?: boolean }} options pictures: the folder they are kept in; ahead: get things ready before they are asked for
  */
 export function createApp({
   version,
@@ -35,9 +37,10 @@ export function createApp({
   pictures = picturesDir(dataDir),
   upscale = createUpscale({ dataDir }),
   vision = createVision({ dataDir }),
+  sites = createSubtitleSites({ file: join(dataDir, 'subtitle-sites.json') }),
   ahead = false,
 }) {
-  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale, vision }) });
+  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale, vision, sites }) });
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
@@ -130,6 +133,14 @@ export function createApp({
     }],
     ['GET', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (_req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).findSubtitles(m[2] ?? ''))],
     ['POST', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).getSubtitles(m[2] ?? '', String((await body(req)).pick ?? '')))],
+    // The page where the owner types the keys for the sites, on the PC or a phone at home.
+    ['GET', /^\/subtitles$/, (req, res) => sendFile(req, res, join(import.meta.dirname, 'pages', 'subtitles.html'), undefined, 'text/html; charset=utf-8')],
+    ['GET', /^\/api\/subtitle-sites$/, async (req, res) => sendJson(res, 200, { ...(await sites.describe()), addresses: homeAddresses(req.socket.localPort) })],
+    ['POST', /^\/api\/subtitle-sites$/, async (req, res) => {
+      // Another site's page, open in the same browser, can't send this kind.
+      if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return sendJson(res, 415, { error: 'only JSON' });
+      sendJson(res, 200, await sites.set(await body(req)));
+    }],
     ['GET', /^\/api\/subtitle-look$/, async (_req, res) => sendJson(res, 200, await subtitleLook.read())],
     ['POST', /^\/api\/subtitle-look$/, async (req, res) => sendJson(res, 200, await subtitleLook.change(await body(req)))],
     ['POST', /^\/api\/(movies|shows)\/(\d+)\/(trueHd|dolbyVision)$/, async (req, res, m, _url, on) => {

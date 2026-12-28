@@ -164,8 +164,9 @@ void SubtitlePanel::draw_note(ui::Ctx& c) const {
   std::string said;
   if (part_ == Part::List && row_ < rows())
     if (const Row r = row_at(row_); r.kind == Row::Find && !online.list[r.index].release.empty()) {
-      said = "Made for: " + online.list[r.index].release;
-      if (online.list[r.index].sure) said += ". The star means it fits this very file.";
+      const auto& f = online.list[r.index];
+      said = (f.site.empty() ? "Made for: " : "From " + f.site + ", made for: ") + f.release;
+      if (f.sure) said += ". The star means it fits this very file.";
     }
   if (said.empty() && chosen >= 0 && subject_.tracks()[static_cast<size_t>(chosen)].picture) said = "These subtitles are pictures from a disc: only their brightness can be changed.";
   if (!online.note.empty()) {

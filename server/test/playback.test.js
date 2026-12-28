@@ -97,6 +97,7 @@ let base = '';
 let plex;
 /** @type {import('node:http').Server} */
 let app;
+const noSites = { sites: { ready: async () => [] }, saved: { add: async () => '' } };
 /** @param {string} path */
 const get = async (path) => (await fetch(base + path)).json();
 /** @param {string} path @param {object} body */
@@ -411,7 +412,7 @@ test('a language is known by its code, and an old find is searched for again', a
   /** @type {any[]} */
   const its = [];
   let round = 0;
-  const search = createSubtitleSearch({ plex: /** @type {any} */ ({
+  const search = createSubtitleSearch({ ...noSites, plex: /** @type {any} */ ({
     get: async (/** @type {string} */ _p, /** @type {any} */ q) => ({ Stream: q.language === 'ar' ? [{ key: `/s/${++round}`, sourceKey: '/site/5', codec: 'srt' }] : [] }),
     send: async (/** @type {string} */ _m, /** @type {string} */ _p, /** @type {any} */ q) => {
       if (q.key !== '/s/2') throw new Error('Plex has no such title.');
@@ -425,7 +426,7 @@ test('a language is known by its code, and an old find is searched for again', a
 
 test('one language that fails leaves the other, and both failing says why', async () => {
   const stream = { key: '/s/1', codec: 'srt', title: 'A' };
-  const failing = (/** @type {string[]} */ bad) => createSubtitleSearch({ plex: /** @type {any} */ ({ get: async (/** @type {string} */ _p, /** @type {any} */ q) => {
+  const failing = (/** @type {string[]} */ bad) => createSubtitleSearch({ ...noSites, plex: /** @type {any} */ ({ get: async (/** @type {string} */ _p, /** @type {any} */ q) => {
     if (bad.includes(q.language)) throw new Error('Plex answered 500.');
     return { Stream: [stream, { ...stream, codec: 'vobsub' }] };
   } }) });

@@ -1,5 +1,6 @@
 // The subtitles of a video: files beside it, and tracks inside it. Text becomes timed lines, pictures (from discs) become
 // times with a picture each, made when the TV asks for it.
+import { readFile } from 'node:fs/promises';
 import { assText, decodeText, parseCues, plain } from './subtitles.js';
 import { complete, drawScreen, fill, readScreen } from './pgs.js';
 import { openMatroska } from './matroska.js';
@@ -142,7 +143,7 @@ export function createCaptions({ plex }) {
 
   /** @param {Json} stream */
   async function beside(stream) {
-    const cues = parseCues(decodeText(await plex.bytes(String(stream.key), {})));
+    const cues = parseCues(decodeText(stream.keptIn ? await readFile(stream.keptIn) : await plex.bytes(String(stream.key), {})));
     return { cues: () => cues, done: () => true, picture: async () => null, end: Promise.resolve() };
   }
 
