@@ -47,6 +47,9 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.
+- `server/lib/library.js` is everything done with one Plex server, made once for each (two number their titles alike, so
+  nothing kept by a title's id may be shared). `servers.js` finds them and knows the chosen one; a route gets it as `on`.
+  Open a video's file with `plex.file(part)`: another server's isn't on this PC (`plex.here(part)`).
 - The TV talks only to the PC (port 48190). The main thread never waits for the network: `data::Worker` runs the
   request and hands the answer back, guarded by `data::Alive`.
 

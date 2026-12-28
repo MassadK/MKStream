@@ -8,6 +8,8 @@ import { inflateSync } from 'node:zlib';
 /** @typedef {{ s: number, cluster: number, within: number }} Place a packet's time (ms), its cluster, and where it is inside that */
 /** @typedef {{ at: number, bytes: Buffer }} Patch other bytes for a place in the file */
 /** @typedef {{ found: (p: Packet) => void, go: () => boolean }} Reading go: whether it is still wanted */
+/** An open file, as far as it is used here. @typedef {{ stat: () => Promise<{ size: number }>, read: (into: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }>, close: () => Promise<void> }} Handle */
+/** Where a file is, or what opens it. @typedef {string | (() => Promise<Handle>)} File */
 /** @typedef {{ track: number, time: number, at: number, size: number, key: boolean }} Frame one picture or piece of sound: when it is shown (ticks), where it lies in the file */
 /** @typedef {{ id: number, at: number, size: number }} Element at: where its contents begin; size: Infinity when not said */
 
@@ -34,6 +36,9 @@ const AT_ONCE = 8;
 const BEFORE_MS = 10_000;
 /** Larger than any subtitle, or any index. */
 const TOO_BIG = 256 * 1024 * 1024;
+
+/** @param {File} file @returns {Promise<Handle>} */
+export const openFile = (file) => (typeof file === 'string' ? open(file, 'r') : file());
 
 const broken = () => Object.assign(new Error("The subtitles inside this file can't be read."), { status: 422 });
 
@@ -159,16 +164,16 @@ function track(entry) {
 
 /**
  * What a file holds. It is open only while something is read from it, so it can be renamed or deleted at any time.
- * @param {string} file
+ * @param {File} file
  */
 export async function openMatroska(file) {
-  /** @type {Promise<import('node:fs/promises').FileHandle> | null} */
+  /** @type {Promise<Handle> | null} */
   let opened = null;
   let users = 0;
   /** @template T @param {() => Promise<T>} run @returns {Promise<T>} */
   async function using(run) {
     users++;
-    const mine = (opened ??= open(file, 'r'));
+    const mine = (opened ??= openFile(file));
     try {
       handle = await mine;
       return await run();
@@ -179,7 +184,7 @@ export async function openMatroska(file) {
       }
     }
   }
-  /** @type {import('node:fs/promises').FileHandle} */
+  /** @type {Handle} */
   let handle;
   let end = 0;
 

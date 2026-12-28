@@ -1,5 +1,5 @@
 // What marks the picture of an MP4 file as Dolby Vision, and how to hide it, or its soundtracks but one.
-import { open } from 'node:fs/promises';
+import { openFile } from './matroska.js';
 
 const INTO = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
 const MARKS = new Set(['dvcC', 'dvvC', 'dvwC', 'hvcE']);
@@ -21,9 +21,9 @@ export function* boxes(b, from = 0, to = b.length) {
   }
 }
 
-/** The parts of the file that describe its tracks, and where each begins. @param {string} file */
+/** The parts of the file that describe its tracks, and where each begins. @param {import('./matroska.js').File} file */
 async function descriptions(file) {
-  const handle = await open(file, 'r');
+  const handle = await openFile(file);
   try {
     const { size: end } = await handle.stat();
     /** @param {number} at @param {number} length */
@@ -52,7 +52,7 @@ const rename = (at, name) => ({ at: at + 4, bytes: Buffer.from(name, 'latin1') }
 
 /**
  * What to change so a player finds only the HDR10 picture. Nothing moves: the marks become free space.
- * @param {string} file @returns {Promise<import('./matroska.js').Patch[]>}
+ * @param {import('./matroska.js').File} file @returns {Promise<import('./matroska.js').Patch[]>}
  */
 export async function plainMp4(file) {
   /** @type {import('./matroska.js').Patch[]} */
@@ -77,7 +77,7 @@ export async function plainMp4(file) {
 
 /**
  * What to change so a player finds only one of the soundtracks: the others become free space.
- * @param {string} file @param {number} index the one to keep, by its place among all tracks @returns {Promise<import('./matroska.js').Patch[] | null>} null when that is no soundtrack
+ * @param {import('./matroska.js').File} file @param {number} index the one to keep, by its place among all tracks @returns {Promise<import('./matroska.js').Patch[] | null>} null when that is no soundtrack
  */
 export async function onlySoundOfMp4(file, index) {
   for (const { at, moov } of await descriptions(file)) {

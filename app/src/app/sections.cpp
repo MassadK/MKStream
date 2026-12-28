@@ -21,4 +21,9 @@ std::unique_ptr<Screen> make_section(Services& svc, Section which) {
   return nullptr;
 }
 
+std::unique_ptr<Screen> make_opening(Services& svc, const data::PlexServer& server, Section then) {
+  // Settings are the same for each: its movies then.
+  return std::make_unique<features::WelcomeScreen>(svc, server, then == Section::Shows || then == Section::Anime ? then : Section::Movies);
+}
+
 }  // namespace app
