@@ -13,7 +13,7 @@ import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision }} Tools */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, server: string }} Tools server: its id, as two servers number their videos alike */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -46,7 +46,7 @@ function doneAt(item) {
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked, server }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** @param {string} id @param {boolean} [again] */
   const full = async (id, again) => saved.addTo(id, await inPlex(id, again));
   /** Those that reached the end in this play. @type {Set<string>} */
@@ -120,13 +120,15 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   /** The TV's own word for how long a video is, where Plex has none. @type {Map<string, number>} */
   const lengths = new Map();
 
+  /** @param {string} id */
+  const upscaledId = (id) => `${server}/${id}`;
+
   /** What upscaling needs to know of an anime video. @param {string} id */
   async function enlarged(id) {
     const item = await full(id);
-    const { media, sound } = await chosen(id, item);
-    const file = media?.Part?.[0]?.file;
-    if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
-    if (!(await plex.here(media.Part[0]))) throw problem("This video isn't on this PC, so it can't be upscaled.", 409);
+    const { media, here, sound } = await chosen(id, item);
+    const part = media?.Part?.[0];
+    if (!part?.key || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
     const [picture] = streams(media, 1);
     if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
@@ -134,8 +136,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     return {
       tall: Number(media.height ?? 0),
       video: {
-        id,
-        file: String(file),
+        id: upscaledId(id),
+        file: here ? String(part.file) : (/** @type {import('./reply.js').Req} */ req, /** @type {import('./reply.js').Res} */ res) => plex.relay(req, res, String(part.key)),
         lengthMs,
         fps: Number(picture?.frameRate ?? 0),
         picture: Number(picture?.index ?? -1),
@@ -182,7 +184,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
      */
     async setUpscale(id, { on, atMs, lengthMs }) {
       if (on !== true) {
-        upscale.stop(id);
+        upscale.stop(upscaledId(id));
         return upscale.set(false).then(() => ({}));
       }
       if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
@@ -231,7 +233,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     /** Something about it was chosen anew: what the PC makes of it for the TV begins again. @param {string} id */
     begunAgain(id) {
       converted.stop(id);
-      upscale.stop(id);
+      upscale.stop(upscaledId(id));
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
@@ -267,7 +269,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
-        upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
+        upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,
@@ -297,7 +299,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
       if (state === 'stopped') {
         converted.stop(id);
-        upscale.stop(id);
+        upscale.stop(upscaledId(id));
       }
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (duration > 0 && time >= doneAt({ ...all, duration })) {

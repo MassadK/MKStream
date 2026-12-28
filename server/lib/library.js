@@ -30,7 +30,7 @@ export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites 
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
   const saved = createSavedSubtitles(join(dir, 'subtitles'));
-  const tools = { streams, captions: createCaptions({ plex }), saved, search: createSubtitleSearch({ plex, sites, saved }), upscale, vision };
+  const tools = { streams, captions: createCaptions({ plex }), saved, search: createSubtitleSearch({ plex, sites, saved }), upscale, vision, server: id };
   const switches = createSwitches(join(dir, 'switches.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });

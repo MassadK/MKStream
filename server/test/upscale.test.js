@@ -107,7 +107,7 @@ test('the list covers the whole video in equal pieces', () => {
 
 test('ffmpeg begins at the piece, on the video\'s own clock, and passes on sound the TV has', () => {
   const plan = planOf(VIDEO);
-  const args = makeArgs(VIDEO, plan, 100, 'hevc_amf', []);
+  const args = makeArgs(VIDEO, VIDEO.file, plan, 100, 'hevc_amf', []);
   const after = (/** @type {string} */ name) => args[args.indexOf(name) + 1];
   assert.equal(after('-ss'), '200.198000');
   assert.equal(after('-output_ts_offset'), '200.200000');
@@ -115,8 +115,10 @@ test('ffmpeg begins at the piece, on the video\'s own clock, and passes on sound
   assert.equal(after('-frames:v'), String(34_525 - 4800));
   assert.equal(after('-c:a'), 'eac3');
   assert.ok(!after('-vf')?.includes('S:'));
-  assert.ok(!makeArgs(VIDEO, plan, 0, 'hevc_amf', []).includes('-ss'));
-  const dolby = makeArgs({ ...VIDEO, sound: { index: 1, codec: 'ac3', channels: 6 } }, plan, 0, 'hevc_amf', []);
+  assert.ok(!args.includes('-reconnect'));
+  assert.ok(makeArgs(VIDEO, 'http://127.0.0.1:1/x', plan, 0, 'hevc_amf', []).includes('-reconnect'));
+  assert.ok(!makeArgs(VIDEO, VIDEO.file, plan, 0, 'hevc_amf', []).includes('-ss'));
+  const dolby = makeArgs({ ...VIDEO, sound: { index: 1, codec: 'ac3', channels: 6 } }, VIDEO.file, plan, 0, 'hevc_amf', []);
   assert.equal(dolby[dolby.indexOf('-c:a') + 1], 'copy');
 });
 
@@ -159,6 +161,28 @@ test('one video at a time, and stopping lets the graphics card go', async () => 
   assert.equal(state.runs[1]?.killed, false);
   upscale.stop('8');
   assert.equal(state.runs[1]?.killed, true);
+});
+
+test('a video on another server is read through an address only this PC has, a part at a time', async () => {
+  const { state, upscale } = upscaler();
+  const asked = /** @type {(string | undefined)[]} */ ([]);
+  const file = async (/** @type {import('../lib/reply.js').Req} */ req, /** @type {import('../lib/reply.js').Res} */ res) => {
+    asked.push(req.headers.range);
+    if (asked.length > 1) throw new Error("it isn't answering");
+    res.writeHead(206).end('part');
+  };
+  const input = () => /** @type {string} */ (state.runs.at(-1)?.args[(state.runs.at(-1)?.args.indexOf('-i') ?? 0) + 1]);
+  await upscale.piece({ ...VIDEO, file }, 0);
+  const first = input();
+  assert.match(first, /^http:\/\/127\.0\.0\.1:\d+\/[\w-]{36}$/);
+  assert.equal(await (await fetch(first, { headers: { Range: 'bytes=5-8' } })).text(), 'part');
+  assert.equal((await fetch(first)).status, 502);
+  assert.deepEqual(asked, ['bytes=5-8', undefined]);
+  assert.equal((await fetch(new URL('/other', first))).status, 404);
+  // After a jump the address is another.
+  await upscale.piece({ ...VIDEO, file }, 300);
+  assert.notEqual(input(), first);
+  assert.equal((await fetch(first)).status, 404);
 });
 
 test('for the TV: only anime, remembered once it works, with the reason when it doesn\'t', async () => {
