@@ -117,6 +117,8 @@ export function makeArgs(video, plan, first, encoder, settings) {
     '-c:v', encoder, ...settings, '-g', String(plan.perPiece), '-bsf:v', LABELS,
     ...(!sound ? [] : kept ? ['-c:a', 'copy'] : ['-c:a', 'eac3', '-b:a', sound.channels > 2 ? '640k' : '256k', ...(sound.channels > 6 ? ['-ac', '6'] : [])]),
     '-output_ts_offset', at.toFixed(6),
+    // Sound may begin a moment before the picture. From the start of the file that would push the whole run later than the others.
+    '-avoid_negative_ts', 'disabled',
     '-mpegts_flags', '+pat_pmt_at_frames',
     '-f', 'mpegts', 'pipe:1',
   ];

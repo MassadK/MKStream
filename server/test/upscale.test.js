@@ -111,6 +111,7 @@ test('ffmpeg begins at the piece, on the video\'s own clock, and passes on sound
   const after = (/** @type {string} */ name) => args[args.indexOf(name) + 1];
   assert.equal(after('-ss'), '200.198000');
   assert.equal(after('-output_ts_offset'), '200.200000');
+  assert.equal(after('-avoid_negative_ts'), 'disabled');
   assert.equal(after('-frames:v'), String(34_525 - 4800));
   assert.equal(after('-c:a'), 'eac3');
   assert.ok(!after('-vf')?.includes('S:'));
