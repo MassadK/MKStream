@@ -26,6 +26,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   passed on). The TrueHD switch is off unless turned on for that movie or show (`data/truehd.json`).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
+- Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
+  (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
+  so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
+  If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

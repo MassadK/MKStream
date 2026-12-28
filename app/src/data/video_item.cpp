@@ -22,6 +22,8 @@ VideoItem read_video_item(std::string_view text) {
   v.intro_from_ms = r["intro"]["fromMs"].integer();
   v.intro_to_ms = r["intro"]["toMs"].integer();
   v.credits_ms = r["creditsMs"].integer();
+  v.upscale = r["upscale"]["ask"].str();
+  v.upscale_on = r["upscale"]["on"].boolean();
   const auto n = r["next"];
   v.next = {n["play"].str(), n["title"].str(), n["line"].str(), n["about"].str(), n["picture"].str()};
   return v;

@@ -25,6 +25,7 @@ export function createMovie({ plex, movies, matching, tools, trueHd }) {
     media: '/media/movie',
     stream: '/stream/movie',
     wantsTrueHd: trueHd.wanted,
+    isAnime: async (id) => (await movies.find(id)).anime,
     full: async (id, again) => (await full(id, again)).item,
     listed: async (id) => (await movies.find(id)).item,
   });

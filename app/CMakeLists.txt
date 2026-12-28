@@ -60,6 +60,7 @@ add_library(mks_core STATIC
   src/data/picture_size.cpp
   src/data/seek.cpp
   src/data/shows.cpp
+  src/data/upscale.cpp
   src/data/video_item.cpp
   src/data/worker.cpp
   src/gfx/path.cpp
@@ -138,6 +139,7 @@ else ()
     tests/test_seek.cpp
     tests/test_service_menu.cpp
     tests/test_shows.cpp
+    tests/test_upscale.cpp
     tests/test_strip.cpp
     tests/test_text.cpp
     tests/test_worker.cpp

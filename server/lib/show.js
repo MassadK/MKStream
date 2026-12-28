@@ -108,6 +108,7 @@ export function createShow({ plex, shows, matching, tools, trueHd }) {
     stream: '/stream/episode',
     // Chosen for the whole show, so it goes on with the next episode.
     wantsTrueHd: async (id) => trueHd.wanted((await find(id)).show),
+    isAnime: async (id) => (await shows.find((await find(id)).show)).anime,
     full: async (id, again) => (await find(id), details.of(id, again)),
     listed: async (id) => (await find(id)).episode,
     watchedChanged: async (id) => {
