@@ -285,8 +285,9 @@ void PlayerScreen::choose_subtitles(int track) {
 
 void PlayerScreen::search_subtitles() {
   // The PC keeps what the sites said for a day: only searching a second time asks them anew.
-  const std::string path = item_.subtitle_search + (online_.state == SubtitlePanel::Online::State::Done ? "?again=1" : "");
-  online_ = {.state = SubtitlePanel::Online::State::Searching, .list = {}, .getting = -1, .failed = -1, .note = ""};
+  std::string path = item_.subtitle_search + "?only=" + (look_.search == data::SubtitleSearch::Arabic ? "arabic" : look_.search == data::SubtitleSearch::English ? "english" : "");
+  if (online_.state == SubtitlePanel::Online::State::Done && online_.languages == look_.search) path += "&again=1";
+  online_ = {.state = SubtitlePanel::Online::State::Searching, .list = {}, .getting = -1, .failed = -1, .note = "", .languages = look_.search};
   app::request<data::SubtitleFinds>(svc_, alive_, {.path = path, .timeout_ms = kSearchMs}, data::read_subtitle_finds, [this, ask = ++online_ask_](data::SubtitleFinds found, const std::string& problem) {
     if (ask != online_ask_) return;
     logx::info("subtitles on the internet: " + std::to_string(found.list.size()) + (problem.empty() ? "" : " (" + problem + ")"));

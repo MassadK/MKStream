@@ -10,6 +10,7 @@ namespace data {
 namespace {
 
 constexpr const char* kFonts[] = {"clean", "round", "classic"};
+constexpr const char* kSearches[] = {"both", "arabic", "english"};
 
 uint8_t channel(float v) { return static_cast<uint8_t>(std::lround(std::clamp(v, 0.f, 1.f) * 255)); }
 
@@ -33,6 +34,9 @@ SubtitleLook read_subtitle_look(std::string_view text) {
   const std::string font = r["font"].str();
   for (int i = 0; i < 3; ++i)
     if (font == kFonts[i]) look.font = static_cast<SubtitleFont>(i);
+  const std::string search = r["search"].str();
+  for (int i = 0; i < 3; ++i)
+    if (search == kSearches[i]) look.search = static_cast<SubtitleSearch>(i);
   return look;
 }
 
@@ -44,7 +48,7 @@ std::string to_json(const SubtitleLook& look) {
   };
   std::string out = "{\"color\":" + code(look.color);
   if (look.own) out += ",\"own\":" + code(*look.own);
-  return out + ",\"brightness\":" + std::to_string(look.brightness) + ",\"hdrBrightness\":" + std::to_string(look.hdr_brightness) + ",\"font\":\"" + kFonts[static_cast<int>(look.font)] + "\"}";
+  return out + ",\"brightness\":" + std::to_string(look.brightness) + ",\"hdrBrightness\":" + std::to_string(look.hdr_brightness) + ",\"font\":\"" + kFonts[static_cast<int>(look.font)] + "\",\"search\":\"" + kSearches[static_cast<int>(look.search)] + "\"}";
 }
 
 std::string color_code(theme::Color c) {

@@ -164,6 +164,11 @@ test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex c
   // Nothing to choose: only TrueHD, or none.
   assert.deepEqual(pickSound([hd ?? {}], false), { sound: hd, convert: true, alone: false, trueHd: null });
   assert.deepEqual(pickSound([{ codec: 'dca', languageCode: 'jpn' }, { codec: 'aac', languageCode: 'eng' }], false).convert, true);
+  // An anime's own voices in FLAC: the TV would leave them out and play the English ones.
+  const flac = { codec: 'flac', languageCode: 'jpn', selected: true };
+  assert.deepEqual(pickSound([flac, { codec: 'aac', languageCode: 'eng' }], false), { sound: flac, convert: true, alone: false, trueHd: null });
+  // The file marks the English voices as its usual: the TV would begin with those.
+  assert.equal(pickSound([{ codec: 'aac', languageCode: 'jpn', selected: true }, { codec: 'aac', languageCode: 'eng', default: true }], false).alone, true);
   assert.equal(pickSound([], false).sound, undefined);
 });
 
@@ -312,6 +317,22 @@ test('the language is kept for the movie, and one the file cannot give alone com
   await post('/api/movies/101/progress', { state: 'stopped', timeMs: 0 });
 });
 
+test('the right soundtrack is the only one the TV finds, also when it is the first', async () => {
+  const film = plex.films[2];
+  assert.ok(film);
+  const { Stream } = film.Media[0].Part[0];
+  const were = [...Stream];
+  Stream.splice(0, Stream.length, { id: 1, streamType: 1, index: 0, codec: 'hevc' }, { id: 2, streamType: 2, index: 1, codec: 'eac3', languageCode: 'jpn', selected: true }, { id: 3, streamType: 2, index: 2, codec: 'ac3', languageCode: 'eng' });
+  const { path } = await get('/api/movies/103/play');
+  assert.equal(path, '/media/movie/103');
+  // Something is changed in the file on its way.
+  const patch = (await openMatroska(join(dir, 'indexed.mkv'))).onlySound(1)?.[0];
+  assert.ok(patch);
+  const sent = Buffer.from(await (await fetch(base + path)).arrayBuffer());
+  assert.deepEqual(sent.subarray(patch.at, patch.at + patch.bytes.length), patch.bytes);
+  Stream.splice(0, Stream.length, ...were);
+});
+
 test('sound in DTS is converted too', async () => {
   assert.equal((await get('/api/movies/102/play')).path, '/stream/movie/102.m3u8');
 });
@@ -437,10 +458,10 @@ test('one language that fails leaves the other, and both failing says why', asyn
 });
 
 test('the look of subtitles is kept, and nonsense is left out', async () => {
-  const usual = { color: '#ffffff', own: '', brightness: 100, hdrBrightness: 60, font: 'clean' };
+  const usual = { color: '#ffffff', own: '', brightness: 100, hdrBrightness: 60, font: 'clean', search: 'both' };
   assert.deepEqual(await get('/api/subtitle-look'), usual);
-  await post('/api/subtitle-look', { color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic' });
-  const look = { ...usual, color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic' };
+  await post('/api/subtitle-look', { color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic', search: 'arabic' });
+  const look = { ...usual, color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic', search: 'arabic' };
   assert.deepEqual(await get('/api/subtitle-look'), look);
   await post('/api/subtitle-look', { brightness: 5 });
   assert.deepEqual(await get('/api/subtitle-look'), look);

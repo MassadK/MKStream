@@ -25,6 +25,7 @@ class SubtitlePanel : public app::Screen {
     int getting = -1;  // the one on its way
     int failed = -1;   // the one that didn't come
     std::string note;  // what went wrong
+    data::SubtitleSearch languages = data::SubtitleSearch::Both;  // those that were looked for
   };
 
   // What it shows and changes. It belongs to the player, whose video may go on to the next episode meanwhile.

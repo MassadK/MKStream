@@ -17,14 +17,14 @@ TEST("a colour found by eye has the same code after going through the bars") {
 }
 
 TEST("the look of subtitles comes back as it was sent, and HDR has its own brightness") {
-  auto look = data::read_subtitle_look(R"({"color":"#ffd84a","own":"","brightness":100,"hdrBrightness":50,"font":"classic"})");
+  auto look = data::read_subtitle_look(R"({"color":"#ffd84a","own":"","brightness":100,"hdrBrightness":50,"font":"classic","search":"arabic"})");
   CHECK(!look.own);
   CHECK(look.font == data::SubtitleFont::Classic);
   CHECK(look.ink(false) == theme::hex(0xffd84a));
   CHECK(look.ink(true) == theme::hex(0x806c25));
   look.own = theme::hex(0x12ab9f);
   look.shown_brightness(false) = 85;
-  CHECK_EQ(data::to_json(look), std::string(R"({"color":"#ffd84a","own":"#12ab9f","brightness":85,"hdrBrightness":50,"font":"classic"})"));
+  CHECK_EQ(data::to_json(look), std::string(R"({"color":"#ffd84a","own":"#12ab9f","brightness":85,"hdrBrightness":50,"font":"classic","search":"arabic"})"));
   CHECK_EQ(data::to_json(data::read_subtitle_look(data::to_json(look))), data::to_json(look));
   CHECK(data::read_subtitle_look("broken").color == theme::kWhite);
 }

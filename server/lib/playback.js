@@ -68,9 +68,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const { trueHd, dolbyVision, language } = await wanted(id);
     const sounds = media ? streams(media, 2) : [];
     const { alone, ...sound } = pickSound(sounds, trueHd, language);
-    const others = alone && media && sound.sound ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
-    // The others can't be hidden from the TV: Plex sends the right one.
-    const convert = sound.convert || !others;
+    // The TV picks among several in its own way, so it finds only the right one.
+    const others = media && sound.sound && !sound.convert && sounds.length > 1 ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
+    // They can't be hidden, and the TV would surely take another: Plex sends the right one.
+    const convert = sound.convert || (alone && !others);
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
     const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, convert && !sound.trueHd?.on);
     const here = await plex.here(media?.Part?.[0]);
@@ -164,8 +165,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       return sentByPlex({ machine: plex.machine, sound, session: await converted.converting(id) });
     },
 
-    /** Subtitles for it on the internet. @param {string} id @param {boolean} [again] ask the sites anew */
-    findSubtitles: (id, again) => search.find(id, playing(id), again),
+    /** Subtitles for it on the internet. @param {string} id @param {{ again?: boolean, only?: string }} [how] */
+    findSubtitles: (id, how) => search.find(id, playing(id), how),
 
     /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
     async getSubtitles(id, pick) {
