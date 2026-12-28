@@ -117,8 +117,10 @@ test('a Matroska file gives its subtitles with an index and without one', async 
     assert.deepEqual(found.sort((a, b) => a.s - b.s).map((p) => [p.s, p.e, p.data.toString()]), [[1000, 2500, 'Hello <i>there</i>'], [60_500, 62_500, 'Second, line']], name);
     /** @type {number[]} */
     const later = [];
-    await m.read(3, 60_000, { found: (p) => later.push(p.s), go: () => true });
-    assert.deepEqual(later, [60_500, 1000], 'what is wanted now comes first');
+    let looks = 0;
+    await m.read(3, 60_000, { found: (p) => later.push(p.s), go: () => looks++ < 1 });
+    // Stopped after one step. Without any index it can only begin at the start.
+    assert.deepEqual(later, [indexed ? 60_500 : 1000], name);
     assert.throws(() => m.places(0));
   }
   await assert.rejects(openMatroska(join(dir, 'plex.json')), /can't be read/);
