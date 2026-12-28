@@ -21,7 +21,9 @@ constexpr Entry kEntries[] = {
 constexpr size_t kCount = sizeof(kEntries) / sizeof(kEntries[0]);
 constexpr float kStep = 93, kIcon = 34, kOpenW = 428;
 // The servers stand at the bottom, above the version.
-constexpr float kServersEnd = 1012, kServerStep = 76, kServerH = 68, kBadge = 38, kHeading = 46;
+constexpr float kServersEnd = 1012, kServerStep = 76, kServerH = 68, kServerIcon = 46, kNumber = 24, kHeading = 46;
+
+constexpr Color kQuiet = hex(0x8a9196);  // an icon of the closed menu
 
 // One server is nothing to choose from.
 size_t shown(const Menu::Servers& servers) { return servers.size() > 1 ? servers.size() : 0; }
@@ -58,7 +60,7 @@ void Menu::draw(ui::Ctx& c, const Servers& servers) const {
     const ui::Rect r = row(i, n);
     const bool here = e.section == current_, on = open_ && i == focus_;
     if (on) c.r.rect(r, kWhite, 22);
-    const Color ink = on ? kBackground : here ? kWhite : open_ ? kSoft : hex(0x8a9196);
+    const Color ink = on ? kBackground : here ? kWhite : open_ ? kSoft : kQuiet;
     c.icons.draw(c.r, e.icon, {46, r.y + (r.h - kIcon) / 2, kIcon, kIcon}, ink);
     if (open_) c.text.draw(c.r, {on || here ? Font::SemiBold : Font::Regular, 29, ink, r.h}, 110, r.y, e.name);
     else if (here) c.r.rect({-6, r.y + 21, 12, 28}, kWhite, 4);
@@ -66,18 +68,19 @@ void Menu::draw(ui::Ctx& c, const Servers& servers) const {
   for (size_t i = 0; i < n; ++i) draw_server(c, servers[i], i + 1, server_row(i, n), open_ && focus_ == kCount + i);
 }
 
-// A number for each, the chosen one's lit; opened, the names too.
+// A server with its number for each, the chosen one's lit; opened, the names too.
 void Menu::draw_server(ui::Ctx& c, const data::PlexServer& s, size_t number, const ui::Rect& r, bool on) const {
   if (on) c.r.rect(r, kWhite, 22);
-  const ui::Rect badge{44, r.y + (r.h - kBadge) / 2, kBadge, kBadge};
-  const bool dark_on_light = s.chosen && !on;
-  c.r.rect(badge, on ? kBackground : s.chosen ? kWhite : kButton, 11);
-  c.text.draw_centered(c.r, {Font::SemiBold, 21, dark_on_light ? kBackground : on ? kWhite : kMuted, kBadge}, badge.x + kBadge / 2, badge.y, std::to_string(number));
+  const Color ink = on ? kBackground : s.chosen ? kWhite : open_ ? kSoft : kQuiet;
+  const ui::Rect icon{63 - kServerIcon / 2, r.y + (r.h - kServerIcon) / 2, kServerIcon, kServerIcon};
+  c.icons.draw(c.r, "server", icon, ink);
+  const ui::Rect round{icon.x + icon.w - kNumber + 1, icon.y + icon.h - kNumber + 1, kNumber, kNumber};
+  c.r.rect(round, ink, kNumber / 2);
+  c.text.draw_centered(c.r, {Font::SemiBold, 18, on ? kWhite : kBackground, kNumber}, round.x + kNumber / 2, round.y, std::to_string(number));
   if (!open_) {
     if (s.chosen) c.r.rect({-6, r.y + (r.h - 28) / 2, 12, 28}, kWhite, 4);
     return;
   }
-  const Color ink = on ? kBackground : s.chosen ? kWhite : kSoft;
   const gfx::TextStyle name{on || s.chosen ? Font::SemiBold : Font::Regular, 27, ink, s.up ? r.h : 38};
   c.text.draw(c.r, name, 110, r.y + (s.up ? 0 : 5), s.name, s.chosen ? 232 : 276);
   if (!s.up) c.text.draw(c.r, {Font::Regular, 20, on ? kOnWhite : kMuted, 26}, 110, r.y + 38, "Not answering");
