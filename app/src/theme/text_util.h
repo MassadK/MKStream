@@ -15,7 +15,7 @@ bool is_rtl(uint32_t cp);
 // Any such letter in the text: a subtitle with one is laid out from the right, even when it starts with a Latin name.
 bool has_rtl(std::string_view s);
 
-// "21:47"
+// "9:47 PM"
 std::string clock_text(int hour24, int minute);
 // "1:02:03", "4:05"
 std::string position_text(int64_t ms);
