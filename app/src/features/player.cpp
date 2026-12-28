@@ -25,6 +25,7 @@ constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
 constexpr float kReportMs = 10'000;
 constexpr float kCuesAgainMs = 1500;
+constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
 constexpr float kBarY = 808, kBarH = 10;
@@ -34,7 +35,7 @@ constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitle
 PlayerScreen::PlayerScreen(app::Services& svc, data::VideoItem video, int64_t at_ms) : svc_(svc), item_(std::move(video)) {
   for (size_t i = 0; i < buttons().size(); ++i)
     if (buttons()[i].id == Btn::Play) focus_ = i;
-  start(at_ms);
+  begin(at_ms);
   choose_subtitles(usual_subtitles());
 }
 
@@ -44,18 +45,25 @@ PlayerScreen::~PlayerScreen() {
 }
 
 // One row, play in the exact middle of the screen.
-const std::vector<PlayerScreen::Placed>& PlayerScreen::buttons() {
+const std::vector<PlayerScreen::Placed>& PlayerScreen::buttons() const {
   constexpr float y = 880, big = 108, small = 76, gap = 20, group = 54, mid = kScreenW / 2;
   constexpr float top = y + (big - small) / 2;
   constexpr float left = mid - big / 2 - gap - small, right = mid + big / 2 + gap;
-  static const std::vector<Placed> all = {
+  constexpr float more = right + small + group;
+  static const std::vector<Placed> usual = {
       {Btn::Subtitles, {left - group - small, top, small, small}},
       {Btn::Back10, {left, top, small, small}},
       {Btn::Play, {mid - big / 2, y, big, big}},
       {Btn::Forward10, {right, top, small, small}},
-      {Btn::Service, {right + small + group, top, small, small}},
+      {Btn::Service, {more, top, small, small}},
   };
-  return all;
+  static const std::vector<Placed> anime = [] {
+    auto all = usual;
+    all.back() = {Btn::Upscale, {more, top, small, small}};
+    all.push_back({Btn::Service, {more + small + gap, top, small, small}});
+    return all;
+  }();
+  return item_.upscale.empty() ? usual : anime;
 }
 
 std::string PlayerScreen::label(Btn b) const {
@@ -64,9 +72,21 @@ std::string PlayerScreen::label(Btn b) const {
     case Btn::Back10: return "Back 10 seconds";
     case Btn::Play: return svc_.video.playing() ? "Pause" : "Play";
     case Btn::Forward10: return "Forward 10 seconds";
+    case Btn::Upscale: return up_ == Up::On ? "Upscale is on" : up_ == Up::Asked ? "Upscale is starting" : "Upscale to 4K";
     case Btn::Service: return "LG service menu";
   }
   return "";
+}
+
+void PlayerScreen::begin(int64_t at_ms) {
+  up_ = Up::Off;
+  up_held_ = up_paused_ = false;
+  ++up_ask_;
+  // The PC cuts the whole video into pieces, so it needs its length: one it doesn't know is told by the TV's player first.
+  if (!item_.upscale_on || length_ms() <= 0) return start(at_ms);
+  svc_.video.hold(at_ms);
+  up_held_ = true;
+  ask_upscaled();
 }
 
 void PlayerScreen::start(int64_t at_ms) {
@@ -84,7 +104,7 @@ void PlayerScreen::go_on(data::VideoItem next) {
   next_asked_ = next_wanted_ = false;
   next_video_.reset();
   next_problem_.clear();
-  start(item_.resume_ms);
+  begin(item_.resume_ms);
   choose_subtitles(usual_subtitles());
 }
 
@@ -135,9 +155,10 @@ void PlayerScreen::show(ui::Ctx& c) {
 
 void PlayerScreen::toggle_play() {
   auto& v = svc_.video;
+  if (up_held_) return;
   if (v.failed()) {
     // The TV took the video away (another app needed the player) or it broke: from where it was.
-    start(v.position_ms());
+    begin(v.position_ms());
   } else if (v.playing()) {
     v.pause();
   } else {
@@ -160,6 +181,70 @@ void PlayerScreen::nudge(int way, int64_t min_ms, bool repeat, float now) {
 void PlayerScreen::seek_to(int64_t ms) {
   pending_ = -1;
   svc_.video.seek(ms);
+  up_watch_.moved(last_ms_);
+}
+
+void PlayerScreen::ask_upscaled() {
+  up_ = Up::Asked;
+  const int64_t length = length_ms();
+  const std::string body = "{\"on\":true,\"atMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length) + "}";
+  app::request<data::Upscaled>(svc_, alive_, {item_.upscale, body, true, kUpscaleAskMs}, data::read_upscaled, [this, ask = ++up_ask_](data::Upscaled up, const std::string& problem) {
+    if (ask != up_ask_) return;
+    if (!problem.empty() || up.path.empty()) return leave_upscaled(problem.empty() ? "The PC's answer can't be read." : problem);
+    play_upscaled(up);
+  });
+}
+
+void PlayerScreen::play_upscaled(const data::Upscaled& up) {
+  auto& v = svc_.video;
+  const int64_t at = v.position_ms();
+  up_paused_ = !up_held_ && !v.playing();
+  up_held_ = false;
+  up_ = Up::On;
+  item_.upscale_on = true;
+  note_ = up.note;
+  up_watch_.moved(last_ms_);
+  logx::info("upscale: on");
+  v.stop();
+  v.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up.path, up.width, up.height, at, true);
+}
+
+void PlayerScreen::leave_upscaled(const std::string& why) {
+  auto& v = svc_.video;
+  const bool plays_as_it_is = up_ == Up::Asked && !up_held_;
+  const int64_t at = v.position_ms();
+  const bool paused = up_ == Up::On && v.shown() && !v.playing() && !v.failed();
+  logx::info("upscale: off. " + why);
+  up_ = Up::Off;
+  up_held_ = false;
+  ++up_ask_;
+  item_.upscale_on = false;
+  app::tell(svc_, item_.upscale, "{\"on\":false}");
+  if (!why.empty()) note_ = "Upscale is off. " + why;
+  if (plays_as_it_is) return;
+  v.stop();
+  start(at);
+  up_paused_ = paused;
+}
+
+void PlayerScreen::follow_upscale(float now) {
+  auto& v = svc_.video;
+  if (up_paused_ && v.shown()) {
+    up_paused_ = false;
+    v.pause();
+  }
+  // Its length is known now.
+  if (up_ == Up::Off && item_.upscale_on && v.shown() && length_ms() > 0) ask_upscaled();
+  if (up_ != Up::On) return;
+  // Once it has played, a stop is the TV's: another app may have needed the player. Play goes on from there.
+  if (v.failed() && !v.shown()) return leave_upscaled("The TV couldn't play the PC's picture.");
+  if (v.failed() || v.ended()) return;
+  using Verdict = data::UpscaleWatch::Verdict;
+  switch (up_watch_.look(now, !v.shown() || v.buffering(), v.shown() && !v.playing())) {
+    case Verdict::Fine: break;
+    case Verdict::NeverCame: return leave_upscaled("The picture didn't come from the PC.");
+    case Verdict::TooSlow: return leave_upscaled("The PC is too slow for this one.");
+  }
 }
 
 int PlayerScreen::usual_subtitles() const {
@@ -238,6 +323,7 @@ void PlayerScreen::update(ui::Ctx& c) {
   }
   if (!cues_done_ && !asking_cues_ && c.now_ms >= cues_again_at_) ask_cues();
   if (controls_ && c.now_ms - shown_at_ > kHideMs) controls_ = false;
+  follow_upscale(c.now_ms);
   follow_episode(c);
 }
 
@@ -256,7 +342,7 @@ void PlayerScreen::draw(ui::Ctx& c) {
     c.text.draw_centered(c.r, {Font::SemiBold, 34, kWhite}, kScreenW / 2, 440, "The TV stopped the video. Press Play to go on.");
     c.text.draw_centered(c.r, {Font::Regular, 24, kSoft}, kScreenW / 2, 500, v.state());
   } else if (!v.shown() || v.buffering()) {
-    c.text.draw_centered(c.r, {Font::Medium, 28, kWhite}, kScreenW / 2, 500, "Loading…");
+    c.text.draw_centered(c.r, {Font::Medium, 28, kWhite}, kScreenW / 2, 500, up_held_ ? "The PC is upscaling this one…" : "Loading…");
   }
 }
 
@@ -265,6 +351,13 @@ void PlayerScreen::draw_controls(ui::Ctx& c) {
   c.text.draw_centered(c.r, {Font::SemiBold, 54, kWhite}, kScreenW / 2, 48, item_.title);
   c.text.draw_centered(c.r, {Font::Regular, 27, kSoft}, kScreenW / 2, 128, item_.line);
   ui::clock(c, kBarX + kBarW, 64, 28);
+  if (up_ != Up::Off) {
+    const gfx::TextStyle st{Font::Regular, 24, kWhite, 52};
+    const std::string said = up_ == Up::On ? "Upscaled to 4K" : "Upscaling to 4K…";
+    const float w = c.text.measure(st, said) + 48;
+    c.r.rect({kBarX, 64, w, 52}, kOverVideo, 26);
+    c.text.draw(c.r, st, kBarX + 24, 64, said);
+  }
 
   const int64_t length = length_ms(), at = shown_ms();
   const float share = length > 0 ? std::clamp(static_cast<float>(at) / static_cast<float>(length), 0.f, 1.f) : 0;
@@ -287,7 +380,7 @@ void PlayerScreen::draw_controls(ui::Ctx& c) {
   for (size_t i = 0; i < buttons().size(); ++i) {
     const auto& [id, box] = buttons()[i];
     const bool on = !on_bar_ && i == focus_;
-    const char* icon = id == Btn::Subtitles ? "subtitles" : id == Btn::Service ? "wrench" : v.playing() ? "pause" : "play";
+    const char* icon = id == Btn::Subtitles ? "subtitles" : id == Btn::Service ? "wrench" : id == Btn::Upscale ? "expand" : v.playing() ? "pause" : "play";
     ui::round_button(c, box, icon, id == Btn::Back10 ? "\xE2\x88\x92" "10" : id == Btn::Forward10 ? "+10" : "", on);
     if (on) c.text.draw_centered(c.r, {Font::Medium, 25, kWhite}, box.x + box.w / 2, 880 + 108 + 10, label(id));
   }
@@ -397,6 +490,10 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
         seek_to(std::clamp<int64_t>(shown_ms() + (b == Btn::Forward10 ? kSkipMs : -kSkipMs), 0, std::max<int64_t>(0, length - 2000)));
       break;
     case Btn::Play: toggle_play(); break;
+    case Btn::Upscale:
+      if (up_ == Up::Off) ask_upscaled();
+      else leave_upscaled("");
+      break;
     case Btn::Service:
       // LG's menu may take the TV's player for itself: the video is paused, and Play starts it again
       // from here if it was lost.

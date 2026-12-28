@@ -13,6 +13,7 @@ right 726 0 64 64
 down 792 0 64 64
 search 858 0 64 64
 info 924 0 64 64
-wrench 990 0 64 64
+expand 990 0 64 64
+wrench 1056 0 64 64
 name 0 66 660 102
 imdb 662 66 128 64

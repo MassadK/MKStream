@@ -5,12 +5,13 @@ import { openMatroska } from './matroska.js';
 import { plainMp4 } from './mp4.js';
 import { pickSound } from './sound.js';
 import { visionSwitch } from './switches.js';
-import { bestMedia, resolutionText, streams } from './words.js';
+import { SIZE, listOf, mainListOf, planOf } from './upscale.js';
+import { bestMedia, hdrText, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions> }} Tools */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, upscale: import('./upscale.js').Upscale }} Tools */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -38,11 +39,12 @@ function doneAt(item) {
 
 /**
  * @param {{ plex: import('./plex.js').Plex, tools: Tools, api: string, media: string, stream?: string, full: (id: string, again?: boolean) => Promise<Json>,
- *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void>, wanted?: (id: string) => Promise<{ trueHd: boolean, dolbyVision: boolean }> }} options
+ *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void>, wanted?: (id: string) => Promise<{ trueHd: boolean, dolbyVision: boolean }>,
+ *   isAnime?: (id: string) => Promise<boolean> }} options
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }) }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, upscale }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** Those that reached the end in this play. @type {Set<string>} */
   const finished = new Set();
 
@@ -83,8 +85,61 @@ export function createPlayback({ plex, tools: { streams: converted, captions }, 
     });
   }
 
+  /** The TV's own word for how long a video is, where Plex has none. @type {Map<string, number>} */
+  const lengths = new Map();
+
+  /** What upscaling needs to know of an anime video. @param {string} id */
+  async function enlarged(id) {
+    const item = await full(id);
+    const { media, sound } = await chosen(id, item);
+    const file = media?.Part?.[0]?.file;
+    if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
+    const [picture] = streams(media, 1);
+    if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
+    const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
+    if (!lengthMs) throw problem("The length of this video isn't known yet. Try again once it plays.", 409);
+    return {
+      tall: Number(media.height ?? 0),
+      video: {
+        id,
+        file: String(file),
+        lengthMs,
+        fps: Number(picture?.frameRate ?? 0),
+        picture: Number(picture?.index ?? -1),
+        sound: sound ? { index: Number(sound.index ?? -1), codec: String(sound.codec), channels: Number(sound.channels ?? 2) } : picture ? null : { index: -1, codec: '', channels: 2 },
+      },
+    };
+  }
+
   return {
     setWatched,
+
+    /**
+     * Turns upscaling on or off, for this video and the next ones. On, it answers once the first pieces are made.
+     * @param {string} id @param {{ on?: unknown, atMs?: unknown, lengthMs?: unknown }} asked
+     */
+    async setUpscale(id, { on, atMs, lengthMs }) {
+      if (on !== true) {
+        upscale.stop(id);
+        return upscale.set(false).then(() => ({}));
+      }
+      if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
+      const { video, tall } = await enlarged(id);
+      await upscale.prepare(video, Number(atMs) || 0);
+      await upscale.set(true);
+      return { path: `${streamAt}/${id}/upscaled.m3u8`, ...SIZE, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
+    },
+
+    /** The lists the TV plays the upscaled video from. @param {string} id @param {boolean} pieces the list of the pieces, not the first one */
+    async upscaledList(id, pieces) {
+      const plan = planOf((await enlarged(id)).video);
+      // What Plex converted for it until now is over.
+      if (!pieces) converted.stop(id);
+      return pieces ? listOf(plan, 'upscaled') : mainListOf(plan, 'upscaled-pieces.m3u8');
+    },
+
+    /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away */
+    upscaledPiece: async (id, n, left) => upscale.piece((await enlarged(id)).video, n, left),
 
     /** For the title's page: the switches it has, null for those it hasn't. @param {string} id @param {Json} item */
     async switches(id, item) {
@@ -121,6 +176,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions }, 
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: '',
+        upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred })),
       };
     },
@@ -144,7 +200,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions }, 
       // Plex knows no length for a file it hasn't looked into: the TV's player does.
       const duration = Number(item.duration) || Math.max(0, Math.round(Number(told.lengthMs) || 0));
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
-      if (state === 'stopped') converted.stop(id);
+      if (state === 'stopped') {
+        converted.stop(id);
+        upscale.stop(id);
+      }
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (duration > 0 && time >= doneAt({ ...all, duration })) {
         if (finished.has(id)) return;

@@ -248,6 +248,11 @@ bool Video::start(const std::string& url, int width, int height, int64_t start_m
   return load(url, width, height, start_ms);
 }
 
+void Video::hold(int64_t start_ms) {
+  stop();
+  clock_at(start_ms);
+}
+
 void Video::unload_answered() {
   if (!unloading_) return;
   // The time first: pump() on the main thread reads unloading_ then this, so it never sees the decoder free with the

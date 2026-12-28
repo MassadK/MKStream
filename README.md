@@ -19,6 +19,9 @@ Needs Git, Node.js 22 or newer, and a rooted TV that lets this PC in over SSH.
 `start.cmd` starts it again later. The first time, the TV shows a code to type at plex.tv/link, then asks which
 libraries to show. The Plex sign-in stays on the PC, in `data`, and the TV never gets it.
 
+Anime can be enlarged to 4K while it plays (the button with two arrows in the player). The PC's graphics card does that, and
+needs a "full" build of ffmpeg: `winget install Gyan.FFmpeg`.
+
 To try your own film, put it (`.mp4` or `.mkv`) in `data\test-video` with its
 subtitles (`.srt`) beside it, and choose Test video in Settings.
 
@@ -33,4 +36,4 @@ subtitles (`.srt`) beside it, and choose Test video in Settings.
 How to work on it: [CLAUDE.md](CLAUDE.md).
 
 Fonts: Poppins and IBM Plex Sans Arabic (SIL Open Font License, beside the fonts). The icon's letters come from
-Albert Sans (same licence). Text layout: HarfBuzz, SheenBidi.
+Albert Sans (same licence). Text layout: HarfBuzz, SheenBidi. Upscaling: Anime4K (MIT, beside its files).
