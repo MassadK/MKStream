@@ -146,6 +146,8 @@ export function createShow({ plex, shows, matching, tools, switches }) {
   return {
     videos,
     extras,
+    /** The show of an episode. @param {string} id */
+    showOf: async (id) => (await find(id)).show,
 
     /** @param {string} id */
     async page(id) {
@@ -175,7 +177,7 @@ export function createShow({ plex, shows, matching, tools, switches }) {
         seen: counted.filter(seen).length,
         total: counted.length,
         next: next ? { id: String(next.ratingKey), label: `${next.viewOffset > 0 ? 'Resume' : seen(next) ? 'Watch again from' : 'Play'} ${said}`, resume: next.viewOffset > 0 } : null,
-        ...(next && nextFull ? await videos.switches(String(next.ratingKey), nextFull) : { trueHd: null, dolbyVision: null }),
+        ...(next && nextFull ? await videos.switches(String(next.ratingKey), nextFull) : { trueHd: null, dolbyVision: null, languages: null }),
         seasons: [...seasons.values()],
         fileName: String(bestMedia(episodes[0] ?? {})?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
       };

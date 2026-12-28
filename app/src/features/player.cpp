@@ -120,6 +120,7 @@ void PlayerScreen::go_on(data::VideoItem next) {
   next_problem_.clear();
   online_ = {};
   ++online_ask_;
+  language_ask_ = 0;
   begin(item_.resume_ms);
   choose_subtitles(usual_subtitles());
 }
@@ -313,6 +314,36 @@ void PlayerScreen::get_subtitles(size_t find) {
     subtitles_off_ = false;
     wanted_ = item_.subtitles[static_cast<size_t>(track)].label;
     choose_subtitles(track);
+  });
+}
+
+void PlayerScreen::speak(const std::string& language) {
+  // Where a video tells how far it got, "/api/movies/1/progress", its language is told too.
+  if (language_ask_ || item_.progress.empty()) return;
+  const std::string at = item_.progress.substr(0, item_.progress.rfind('/')) + "/language";
+  language_ask_ = ++language_asks_;
+  online_.note.clear();
+  app::request<data::VideoItem>(svc_, alive_, {at, "{\"language\":" + json::quote(language) + "}", true}, data::read_video_item, [this, ask = language_ask_](data::VideoItem now, const std::string& problem) {
+    // The next episode may have begun: it is in that language by itself.
+    if (ask != language_ask_) return;
+    language_ask_ = 0;
+    if (!problem.empty() || now.path.empty()) {
+      const std::string said = "The language didn't change. " + (problem.empty() ? "The PC's answer can't be read." : problem);
+      (panel_ ? online_.note : note_) = said;
+      return;
+    }
+    auto& v = svc_.video;
+    const int64_t here = v.position_ms();
+    const bool paused = v.shown() && !v.playing() && !v.failed();
+    logx::info("language: " + now.languages.now);
+    item_.path = now.path;
+    item_.languages = std::move(now.languages);
+    item_.stats = std::move(now.stats);
+    item_.hdr = now.hdr;
+    pending_ = -1;
+    v.stop();
+    begin(here);
+    up_paused_ = paused;
   });
 }
 
@@ -573,7 +604,8 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
       };
       out.open = std::make_unique<SubtitlePanel>(SubtitlePanel::Subject{
           [this]() -> const std::vector<data::SubtitleTrack>& { return item_.subtitles; }, [this] { return track_; }, choose, [this] { return item_.hdr; }, look_,
-          [this] { return !item_.subtitle_search.empty(); }, online_, [this] { search_subtitles(); }, [this](size_t find) { get_subtitles(find); }});
+          [this] { return !item_.subtitle_search.empty(); }, online_, [this] { search_subtitles(); }, [this](size_t find) { get_subtitles(find); },
+          [this]() -> const data::Languages& { return item_.languages; }, [this](const std::string& language) { speak(language); }, [this] { return language_ask_ != 0; }});
       panel_ = true;
       break;
     }

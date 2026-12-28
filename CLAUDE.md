@@ -24,6 +24,9 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   the TV: pictures are `/pic/…`.
 - Sound: the TV has no TrueHD or DTS. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
   passed on, but as HDR10).
+- Spoken language: chosen for a movie or a whole show (`lib/switches.js`), on its page or beside the subtitles, only when the file has several.
+  LG's player takes the first soundtrack it can, so the others are hidden from it on the way (`onlySound`, the same kind of patch as for Dolby Vision);
+  when a file can't be read or is of another kind, Plex converts the right one.
 - `lib/switches.js`: the TrueHD and Dolby Vision switches of a movie or show, off unless turned on. With Dolby Vision off the
   file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`

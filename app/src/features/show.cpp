@@ -5,6 +5,7 @@
 
 #include "app/request.h"
 #include "features/format_switches.h"
+#include "features/language_panel.h"
 #include "features/library.h"
 #include "features/player.h"
 #include "features/title_details.h"
@@ -85,6 +86,7 @@ float ShowScreen::part_y(Part p) const {
 
 const char* ShowScreen::hint(Btn b) const {
   if (b == Btn::Info) return "Details, watched, Fix match";
+  if (b == Btn::Language) return "Spoken language";
   if (b == Btn::TrueHd) return switch_hint(page_, Format::TrueHd);
   if (b == Btn::DolbyVision) return switch_hint(page_, Format::DolbyVision);
   return "";
@@ -181,6 +183,7 @@ void ShowScreen::draw_top(ui::Ctx& c) {
   if (page_.resume) add(Btn::Restart, "", "From the start");
   add_switch(Btn::TrueHd, Format::TrueHd);
   add_switch(Btn::DolbyVision, Format::DolbyVision);
+  if (!page_.languages.all.empty()) add(Btn::Language, "voice", page_.languages.now);
   if (!page_.trailer.empty()) add(Btn::Trailer, "", "Trailer");
   add(Btn::Info, "info", "");
   button_ = std::min(button_, buttons_.size() - 1);
@@ -299,6 +302,15 @@ app::Outcome ShowScreen::press_button(Btn b) {
       break;
     case Btn::TrueHd: note_ = press_switch(svc_, page_, Format::TrueHd, "/api/shows"); break;
     case Btn::DolbyVision: note_ = press_switch(svc_, page_, Format::DolbyVision, "/api/shows"); break;
+    case Btn::Language: {
+      app::Outcome out;
+      // The page is asked for again when it is back on top: another language can have other formats.
+      out.open = std::make_unique<LanguagePanel>(page_.languages, true, [this](const std::string& language) {
+        page_.languages.now = language;
+        app::tell(svc_, "/api/shows/" + page_.card.id + "/language", "{\"language\":" + json::quote(language) + "}");
+      });
+      return out;
+    }
     case Btn::Trailer: play("/api/shows/" + page_.card.id + "/play?extra=" + page_.trailer, true); break;
     case Btn::Info: return details();
   }
