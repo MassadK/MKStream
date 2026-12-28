@@ -47,7 +47,7 @@ class LibraryScreen : public app::Screen {
   size_t focus_ = 0, top_row_ = 0;
   ui::Scroll scroll_;
   data::MovieCard head_;
-  ui::Backdrop backdrop_;
+  ui::Backdrop backdrop_{620};
   data::Alive alive_;
 };
 

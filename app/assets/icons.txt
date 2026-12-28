@@ -7,6 +7,9 @@ star 330 0 64 64
 check 396 0 64 64
 left 462 0 64 64
 right 528 0 64 64
-search 594 0 64 64
-info 660 0 64 64
-wrench 726 0 64 64
+down 594 0 64 64
+search 660 0 64 64
+info 726 0 64 64
+wrench 792 0 64 64
+name 0 66 660 102
+imdb 662 66 128 64

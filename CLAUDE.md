@@ -16,6 +16,9 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   `Services::orderly`.
 - `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every movie id goes through `movies.find()`, so
   a library that wasn't chosen is never served. Plex addresses and tokens never reach the TV: pictures are `/pic/…`.
+- The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
+  details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
+  Japan) and keeps the owner's corrections.
 - The TV talks only to the PC (port 48190). The main thread never waits for the network: `data::Worker` runs the
   request and hands the answer back, guarded by `data::Alive`.
 

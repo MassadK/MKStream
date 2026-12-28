@@ -1,7 +1,7 @@
 // One movie: its page, playing it and keeping its place in Plex, marking it watched, and Plex's "Fix match".
 import { createHash } from 'node:crypto';
 import { card, pictureOf } from './movies.js';
-import { bestMedia, fileFacts, hdrText, imdbScore, lengthText, resolutionText, scores, streams } from './words.js';
+import { bestMedia, fileFacts, hdrText, imdbScore, lengthText, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {import('./movies.js').Movie} Movie */
@@ -95,7 +95,6 @@ export function createMovie({ plex, movies, pause = (ms) => new Promise((r) => s
       trailer: trailer < 0 ? '' : String(trailer),
       file: fileFacts(item),
       fileName: String(media?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
-      scores: scores(item),
       age: String(item.contentRating ?? ''),
       anime: m.anime,
       genres: (item.Genre ?? []).map((/** @type {Json} */ g) => String(g.tag)),

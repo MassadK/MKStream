@@ -25,7 +25,6 @@ struct MovieRow {
 
 struct MovieRows {
   int total = 0;
-  std::vector<std::string> genres;
   std::vector<MovieRow> rows;
 };
 
@@ -66,11 +65,11 @@ struct MoviePage {
   MovieCard card;
   std::string summary, tagline, age, file_name, trailer;  // trailer: its number among the extras, "" for none
   int64_t resume_ms = 0, duration_ms = 0;
-  std::vector<std::string> directors, scores, genres;
+  bool anime = false;
+  std::vector<std::string> directors, genres;
   std::vector<Person> cast;
   std::vector<Extra> extras;
   std::vector<std::pair<std::string, std::string>> file;  // "Picture", "4K, HDR10, HEVC"
-  std::vector<MovieCard> similar;
   MovieRow collection;  // no items for none
 };
 

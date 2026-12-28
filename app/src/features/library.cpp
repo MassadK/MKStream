@@ -96,7 +96,7 @@ void LibraryScreen::update(ui::Ctx& c) {
 }
 
 void LibraryScreen::draw(ui::Ctx& c) {
-  backdrop_.draw(c, 620);
+  backdrop_.draw(c);
   ui::clock(c, kContentRight, 36, 25);
   if (!head_.id.empty()) ui::movie_head(c, head_, 2);
   else c.text.draw(c.r, {Font::SemiBold, 64, kWhite}, kContentX - 3, 66, person_.empty() ? "All movies" : person_);

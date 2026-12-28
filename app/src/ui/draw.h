@@ -25,6 +25,10 @@ struct Ctx {
   float dt_ms = 0;   // since the last frame
 };
 
+// The MKStream name in its own colours, h high, its left edge at x. Returns its width.
+float app_name(Ctx& c, float x, float y, float h);
+constexpr float app_name_width(float h) { return h * 660 / 102; }
+
 // The white ring around the selected thing, with a gap between them.
 void focus_ring(Ctx& c, const Rect& r, float radius);
 

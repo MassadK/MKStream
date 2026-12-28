@@ -33,9 +33,7 @@ void Menu::draw(ui::Ctx& c) const {
     const Color dark = hex(0x0c0f10);
     c.r.rect({0, 0, 470, kScreenH}, dark);
     c.r.gradient({470, 0, kScreenW - 470, kScreenH}, ui::Dir::Right, {{0, dark}, {0.12f, dark.with_alpha(204)}, {0.5f, dark.with_alpha(89)}, {1, dark.with_alpha(89)}});
-    c.r.rect({40, 63, 46, 46}, kWhite, 13);
-    c.icons.draw(c.r, "play", {51, 74, 24, 24}, kBackground);
-    c.text.draw(c.r, {Font::SemiBold, 34, kWhite, 46}, 102, 63, "MKStream");
+    ui::app_name(c, 44, 64, 46);
     if (leaving_) c.text.draw(c.r, {Font::Regular, 23, kMuted}, 46, 980, "Press Back again to leave");
   }
   for (int i = 0; i < kCount; ++i) {

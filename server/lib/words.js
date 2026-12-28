@@ -84,19 +84,3 @@ export function imdbScore(item) {
   const value = (item.Rating ?? []).find((/** @type {Json} */ r) => isImdb(r.image))?.value ?? (isImdb(item.audienceRatingImage) ? item.audienceRating : isImdb(item.ratingImage) ? item.rating : 0);
   return Number(value) > 0 ? Number(value).toFixed(1) : '';
 }
-
-/** Every score Plex has: "IMDb 7.7", "Rotten Tomatoes 88% (critics)". @param {Json} item */
-export function scores(item) {
-  const one = (/** @type {string} */ image, /** @type {number} */ value, /** @type {string} */ who) => {
-    const name = image.split('://')[0];
-    if (name === 'rottentomatoes') return `Rotten Tomatoes ${Math.round(value * 10)}% (${who === 'critic' ? 'critics' : 'audience'})`;
-    if (name === 'themoviedb') return `TMDB ${Math.round(value * 10)}%`;
-    return name === 'imdb' ? `IMDb ${value.toFixed(1)}` : '';
-  };
-  const list = (item.Rating ?? []).map((/** @type {Json} */ r) => one(String(r.image ?? ''), Number(r.value), String(r.type)));
-  if (!list.length) {
-    if (item.rating) list.push(one(String(item.ratingImage ?? ''), Number(item.rating), 'critic'));
-    if (item.audienceRating) list.push(one(String(item.audienceRatingImage ?? ''), Number(item.audienceRating), 'audience'));
-  }
-  return [...new Set(list.filter(Boolean))];
-}

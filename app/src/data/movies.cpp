@@ -60,7 +60,7 @@ std::string MovieChoice::path() const {
 MovieRows read_movie_rows(std::string_view text) {
   const auto doc = json::Doc::parse(text);
   const auto r = doc.root();
-  return {static_cast<int>(r["total"].integer()), strings(r["tabs"]), items<MovieRow>(r["rows"], row)};
+  return {static_cast<int>(r["total"].integer()), items<MovieRow>(r["rows"], row)};
 }
 
 MovieList read_movie_list(std::string_view text) {
@@ -87,12 +87,11 @@ MoviePage read_movie_page(std::string_view text) {
   p.resume_ms = r["resumeMs"].integer();
   p.duration_ms = r["durationMs"].integer();
   p.directors = strings(r["directors"]);
-  p.scores = strings(r["scores"]);
+  p.anime = r["anime"].boolean();
   p.genres = strings(r["genres"]);
   p.cast = items<Person>(r["cast"], [](json::Value v) { return Person{v["id"].str(), v["name"].str(), v["role"].str(), v["picture"].str()}; });
   p.extras = items<Extra>(r["extras"], [](json::Value v) { return Extra{v["id"].str(), v["title"].str(), v["length"].str(), v["picture"].str()}; });
   p.file = items<std::pair<std::string, std::string>>(r["file"], [](json::Value v) { return std::pair{v.at(0).str(), v.at(1).str()}; });
-  p.similar = items<MovieCard>(r["similar"], card);
   if (r["collection"].is_object()) {
     p.collection = row(r["collection"]);
     p.collection.title = r["collection"]["name"].str();

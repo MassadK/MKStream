@@ -1,4 +1,4 @@
-// A movie's details at the right: marking it watched, Fix match, its scores and the whole summary.
+// A movie's details at the right: marking it watched, whether it is anime, Fix match, and the whole summary.
 #pragma once
 
 #include <string>

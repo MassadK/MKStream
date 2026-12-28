@@ -16,10 +16,12 @@ constexpr float kDot = 6, kDotGap = 14;
 constexpr float kArrow = 40;
 
 uint8_t share(float of) { return static_cast<uint8_t>(std::clamp(of, 0.f, 1.f) * 255.f); }
-std::string art_path(const std::string& art) { return data::sized(art, kArtW, kArtH); }
 }  // namespace
 
-void Backdrop::draw(Ctx& c, float height, float strength) {
+void Backdrop::draw(Ctx& c, float strength) {
+  const bool whole = height_ >= kScreenH;
+  const Rect r = whole ? Rect{0, 0, kScreenW, kScreenH} : Rect{kScreenW - kArtW, 0, kArtW, height_};
+  const auto art_path = [&](const std::string& art) { return whole ? data::sized(art, r.w, r.h) : data::sized(art, kArtW, kArtH); };
   if (want_ != waiting_) {
     waiting_ = want_;
     since_ = c.now_ms;
@@ -32,7 +34,6 @@ void Backdrop::draw(Ctx& c, float height, float strength) {
       faded_at_ = c.now_ms;
     }
   }
-  const Rect r{kScreenW - kArtW, 0, kArtW, height};
   const float in = std::min(1.f, (c.now_ms - faded_at_) / kFadeMs);
   const auto lay = [&](const std::string& art, float alpha) {
     const std::string path = art_path(art);
@@ -44,6 +45,11 @@ void Backdrop::draw(Ctx& c, float height, float strength) {
   lay(now_, in);
   const Color bg = kBackground;
   if (strength < 1) c.r.rect(r, bg.with_alpha(share(1 - strength)));
+  if (whole) {
+    c.r.gradient(r, Dir::Right, {{0, bg.with_alpha(236)}, {0.34f, bg.with_alpha(170)}, {0.68f, bg.with_alpha(0)}});
+    c.r.gradient(r, Dir::Down, {{0.45f, bg.with_alpha(0)}, {1, bg.with_alpha(225)}});
+    return;
+  }
   c.r.gradient(r, Dir::Right, {{0, bg}, {0.24f, bg.with_alpha(184)}, {0.58f, bg.with_alpha(0)}});
   c.r.gradient({r.x, r.y, r.w, r.h + 1}, Dir::Down, {{0.38f, bg.with_alpha(0)}, {0.72f, bg.with_alpha(191)}, {0.92f, bg}, {1, bg}});
 }
@@ -72,32 +78,45 @@ void movie_title(Ctx& c, const data::MovieCard& m, const Rect& box, float size) 
   for (size_t i = 0; i < n; ++i, y += st.line_height) c.text.draw(c.r, st, box.x - 2, y, i + 1 == n && lines.size() > n ? lines[i] + "…" : lines[i], box.w);
 }
 
-void movie_head(Ctx& c, const data::MovieCard& m, size_t most_lines) {
-  movie_title(c, m, {kContentX, 66, 900, 130}, 84);
-  float x = kContentX;
+float rating(Ctx& c, const data::MovieCard& m, float x, float y, float size) {
+  const float h = std::round(size * 0.94f), line = std::round(size * 1.5f);
+  c.icons.draw(c.r, "imdb", {x, y + std::round((line - h) / 2), h * 2, h}, kWhite);
+  const float after = x + h * 2 + std::round(size * 0.4f);
+  return after - x + c.text.draw(c.r, {Font::Medium, size, kWhite, line}, after, y, m.rating);
+}
+
+void movie_facts(Ctx& c, const data::MovieCard& m, float x, float y) {
+  const float left = x;
   const gfx::TextStyle fact{Font::Regular, 25, kSoft, 38};
   const auto dot = [&] {
-    if (x > kContentX) {
-      c.r.rect({x + kDotGap, 212 + 16, kDot, kDot}, hex(0x70777b), kDot / 2);
+    if (x > left) {
+      c.r.rect({x + kDotGap, y + 16, kDot, kDot}, hex(0x70777b), kDot / 2);
       x += 2 * kDotGap + kDot;
     }
   };
   for (const auto& f : m.facts) {
     dot();
-    x += c.text.draw(c.r, fact, x, 212, f);
+    x += c.text.draw(c.r, fact, x, y, f);
   }
-  if (!m.rating.empty()) {
-    dot();
-    c.icons.draw(c.r, "star", {x, 212 + 9, 19, 19}, kWhite);
-    c.text.draw(c.r, {Font::Medium, 25, kWhite, 38}, x + 25, 212, m.rating);
-  }
+  if (m.rating.empty()) return;
+  dot();
+  rating(c, m, x, y, 25);
+}
+
+float paragraph(Ctx& c, const std::string& text, float x, float y, float w, size_t most_lines) {
   const gfx::TextStyle body{Font::Regular, 26, kWhite, 39};
-  float y = 258;
-  const auto lines = c.text.wrap(body, 780, m.about);
+  const auto lines = c.text.wrap(body, w, text);
   for (size_t i = 0; i < lines.size() && i < most_lines; ++i, y += body.line_height) {
     const bool cut = i + 1 == most_lines && lines.size() > most_lines;
-    c.text.draw(c.r, body, kContentX, y, cut ? lines[i] + "…" : lines[i]);
+    c.text.draw(c.r, body, x, y, cut ? lines[i] + "…" : lines[i]);
   }
+  return y;
+}
+
+void movie_head(Ctx& c, const data::MovieCard& m, size_t most_lines) {
+  movie_title(c, m, {kContentX, 66, 900, 130}, 84);
+  movie_facts(c, m, kContentX, 212);
+  paragraph(c, m.about, kContentX, 258, 780, most_lines);
 }
 
 void picture(Ctx& c, const std::string& path, const Rect& r, float radius, int priority) {
@@ -145,8 +164,7 @@ void caption(Ctx& c, const data::MovieCard& m, const Rect& p, bool on) {
     c.r.rect({x + 9, y + 31 + 13, 5, 5}, hex(0x70777b), 2.5f);
     x += 23;
   }
-  c.icons.draw(c.r, "star", {x, y + 31 + 6, 19, 19}, kWhite);
-  c.text.draw(c.r, {Font::Medium, 22, kWhite, 31}, x + 25, y + 31, m.rating);
+  rating(c, m, x, y + 31, 21);
 }
 
 Strip poster_strip(float aspect) {
@@ -183,7 +201,7 @@ void strip_arrows(Ctx& c, const Strip& s, float y) {
 
 int strip_arrow_at(const Strip& s, float y, float px, float py) {
   if (py < y || py >= y + s.h) return 0;
-  if (s.more(-1) && px >= 124 && px < s.x) return -1;
+  if (s.more(-1) && px >= s.x - 48 - kArrow / 2 && px < s.x) return -1;
   return s.more(1) && px >= s.right() ? 1 : 0;
 }
 

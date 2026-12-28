@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the app's icons: the line icons into app/assets/icons.png (white on transparent, with icons.txt saying where
-each is: name x y w h) and the app's own icon for the TV's launcher from app/webos/icon.svg.
+"""Draws the app's icons: the line icons (white on transparent), the MKStream name and the IMDb badge (in their own
+colours) into app/assets/icons.png, with icons.txt saying where each is: name x y w h, and the app's own icon for the TV's launcher from app/webos/icon.svg.
 Run: python3 tools/make_icons.py  (needs: pip install cairosvg pillow)"""
 import io
 from pathlib import Path
@@ -22,10 +22,17 @@ PATHS = {
     "check": "M5 12l5 5 9-10",
     "left": "M15 5l-7 7 7 7",
     "right": "M9 5l7 7-7 7",
+    "down": "M5 9l7 7 7-7",
     "search": "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.700-4.700",
     "info": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5.500M12 7.500v.1",
     "wrench": "M14.500 6.500a4.500 4.500 0 0 1 5.700-3.300l-3 3 .6 2 2 .6 3-3a4.500 4.500 0 0 1-6 5.600L8.500 19.700a2.100 2.100 0 0 1-3-3L13.800 8.400z",
 }
+
+# The name inside app/webos/icon.svg, and how large it is kept: the app shows it up to this size.
+NAME_BOX, NAME_SIZE = "28 427 944 146", (660, 102)
+# IMDb's letters, from Simple Icons (CC0), 24 wide.
+IMDB_SIZE = (128, 64)
+IMDB = "M4.7954 8.2603v7.3636H2.8899V8.2603h1.9055zm6.5367 0v7.3636H9.6707v-4.9704l-.6711 4.9704H7.813l-.6986-4.8618-.0066 4.8618h-1.668V8.2603h2.468c.0748.4476.1492.9694.2307 1.5734l.2712 1.8713.4407-3.4447h2.4817zm2.9772 1.3289c.0742.0404.122.108.1417.2034.0279.0953.0345.3118.0345.6442v2.8548c0 .4881-.0345.7867-.0955.8954-.0609.1152-.2304.1695-.5018.1695V9.5211c.204 0 .3457.0205.4211.0681zm-.0211 6.0347c.4543 0 .8006-.0265 1.0245-.0742.2304-.0477.4204-.1357.5694-.2648.1556-.1218.2642-.298.3251-.5219.0611-.2238.1021-.6648.1021-1.3224v-2.5832c0-.6986-.0271-1.1668-.0742-1.4039-.041-.237-.1431-.4543-.3126-.6437-.1695-.1973-.4198-.3324-.7456-.421-.3191-.0808-.8542-.1285-1.7694-.1285h-1.4244v7.3636h2.3051zm5.14-1.7827c0 .3523-.0199.5762-.0544.6708-.033.0947-.1894.1424-.3046.1424-.1086 0-.19-.0477-.2238-.1351-.041-.0887-.0609-.2986-.0609-.6238v-1.9469c0-.3324.0199-.5423.0543-.6237.0338-.0808.1086-.122.2171-.122.1153 0 .2709.0412.3114.1425.041.0947.0609.2986.0609.6032v1.8926zm-2.4747-5.5809v7.3636h1.7157l.1152-.4675c.1556.1894.3251.3324.5152.4271.1828.0881.4608.1357.678.1357.3047 0 .5629-.0748.7802-.237.2165-.1562.3589-.3462.4198-.5628.0543-.2173.0887-.543.0887-.9841v-2.0675c0-.4409-.0139-.7324-.0344-.8681-.0199-.1357-.0742-.2781-.1695-.4204-.1021-.1425-.2437-.251-.4272-.3325-.1834-.0742-.3999-.1152-.6576-.1152-.2172 0-.4952.0477-.6846.1285-.1835.0887-.353.2238-.5086.4007V8.2603h-1.8309z"
 
 
 def png(svg):
@@ -37,17 +44,32 @@ def line_icon(name):
     return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 24 24"><path d="{PATHS[name]}" {paint}/></svg>')
 
 
+def name_picture():
+    """The name alone, cut close, from the app's own icon."""
+    svg = (APP / "webos/icon.svg").read_text().replace('<rect width="1000" height="1000" fill="#1a1a1a"/>', "")
+    return png(svg.replace('viewBox="0 0 1000 1000"', f'viewBox="{NAME_BOX}" width="{NAME_SIZE[0]}" height="{NAME_SIZE[1]}"'))
+
+
+def imdb_badge():
+    return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{IMDB_SIZE[0]}" height="{IMDB_SIZE[1]}" viewBox="0 6 24 12"><rect y="6" width="24" height="12" rx="2" fill="#f5c518"/><path d="{IMDB}"/></svg>')
+
+
 def app_icon(px):
     return Image.open(io.BytesIO(cairosvg.svg2png(url=str(APP / "webos/icon.svg"), output_width=px, output_height=px))).convert("RGBA")
 
 
 def main():
     step = SIZE + 2
-    atlas = Image.new("RGBA", (step * len(PATHS), SIZE))
+    atlas = Image.new("RGBA", (step * len(PATHS), SIZE + 2 + NAME_SIZE[1]))
     where = []
     for i, name in enumerate(PATHS):
         atlas.paste(line_icon(name), (i * step, 0))
         where.append(f"{name} {i * step} 0 {SIZE} {SIZE}")
+    x = 0
+    for name, picture in (("name", name_picture()), ("imdb", imdb_badge())):
+        atlas.paste(picture, (x, SIZE + 2))
+        where.append(f"{name} {x} {SIZE + 2} {picture.width} {picture.height}")
+        x += picture.width + 2
     atlas.save(APP / "assets/icons.png")
     (APP / "assets/icons.txt").write_text("\n".join(where) + "\n")
     app_icon(80).save(APP / "webos/icon.png")
