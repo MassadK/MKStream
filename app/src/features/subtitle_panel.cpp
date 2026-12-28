@@ -35,6 +35,9 @@ struct Named {
 constexpr Named kColors[] = {{"White", kWhite}, {"Cream", hex(0xffe9c2)}, {"Yellow", hex(0xffd84a)}, {"Green", hex(0x9be8a0)}, {"Blue", hex(0x9fd0ff)}};
 constexpr size_t kOwn = std::size(kColors), kSwatches = kOwn + 1;
 constexpr const char* kFonts[] = {"Clean", "Round", "Classic"};
+constexpr const char* kSearches[] = {"Arabic, English", "Arabic", "English"};
+// Where the languages to search for stand, at the right of the search.
+constexpr float kSearchW = 226;
 
 struct SourceWords {
   const char *icon, *brief, *full;
@@ -249,9 +252,8 @@ void SubtitlePanel::draw_list(ui::Ctx& c) const {
     std::string icon = "search", name, more;
     switch (kind) {
       case Row::Search:
-        name = online.state == Online::State::Searching ? "Searching the internet…" : online.state == Online::State::Not ? "Search the internet" : "Search the internet again";
-        if (online.state == Online::State::Done) more = online.list.empty() ? "Nothing found" : std::to_string(online.list.size()) + " found";
-        if (online.state == Online::State::Failed) more = "Didn't work";
+        name = online.state == Online::State::Searching ? "Searching the internet…" : online.state == Online::State::Not || online.languages != subject_.look.search ? "Search the internet" : "Search again";
+        if (name == "Search again") more = online.state == Online::State::Failed ? "Didn't work" : online.list.empty() ? "Nothing found" : std::to_string(online.list.size()) + " found";
         break;
       case Row::Track: icon = words(tracks[index].source).icon, name = tracks[index].label, more = words(tracks[index].source).brief; break;
       case Row::Off: icon = "off", name = "Off"; break;
@@ -263,6 +265,16 @@ void SubtitlePanel::draw_list(ui::Ctx& c) const {
     const float x = r.x + kOut + 28 + 18;
     const gfx::TextStyle st{on || shown ? Font::SemiBold : Font::Regular, 25, ink, r.h}, small{Font::Regular, 21, on ? kOnWhite : kMuted, r.h};
     float right = r.x + r.w - kOut;
+    if (kind == Row::Search) {
+      const float w = c.text.measure(st, name), left = r.x + r.w - kSearchW, middle = left + (kSearchW - 8) / 2;
+      c.text.draw(c.r, st, x, r.y, name, right - x);
+      if (online.state == Online::State::Searching) continue;
+      if (x + w + 14 < left) c.text.draw(c.r, small, x + w + 14, r.y, more, left - x - w - 14);
+      c.icons.draw(c.r, "left", {left, r.y + (r.h - 24) / 2, 24, 24}, ink);
+      c.icons.draw(c.r, "right", {left + kSearchW - 32, r.y + (r.h - 24) / 2, 24, 24}, ink);
+      c.text.draw_centered(c.r, {Font::Medium, 21, ink, r.h}, middle, r.y, kSearches[static_cast<int>(subject_.look.search)]);
+      continue;
+    }
     if (kind == Row::Find) {
       const auto& f = online.list[index];
       const bool getting = online.getting == static_cast<int>(index);
@@ -393,6 +405,11 @@ void SubtitlePanel::move(int down) {
 
 void SubtitlePanel::sideways(int way) {
   const auto step = [way](size_t& at, size_t count) { at = static_cast<size_t>(std::clamp(static_cast<int>(at) + way, 0, static_cast<int>(count) - 1)); };
+  if (part_ == Part::List && row_ < rows() && row_at(row_).kind == Row::Search && subject_.online.state != Online::State::Searching) {
+    // Around: both, Arabic, English.
+    constexpr int kinds = static_cast<int>(std::size(kSearches));
+    subject_.look.search = static_cast<data::SubtitleSearch>((static_cast<int>(subject_.look.search) + way + kinds) % kinds);
+  }
   if (part_ == Part::Colors) step(color_, kSwatches);
   if (part_ == Part::Fonts) step(font_, std::size(kFonts));
   if (part_ == Part::Brightness) set_brightness(subject_.look.shown_brightness(subject_.hdr()) + way * data::SubtitleLook::kStep);
@@ -422,6 +439,11 @@ app::Outcome SubtitlePanel::input(ui::Ctx&, const platform::Input& in) {
     if (!in.pointer_click) return out;
     if (!found) {
       out.close = in.px < kScreenW - kW;
+      return out;
+    }
+    // Beside the search stands which languages it looks for.
+    if (const float at = in.px - (kX + kInner + kOut - kSearchW); at > 0 && part_ == Part::List && row_ < rows() && row_at(row_).kind == Row::Search) {
+      sideways(at < kSearchW / 2 ? -1 : 1);
       return out;
     }
     if (part_ != Part::Brightness) return press();

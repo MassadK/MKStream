@@ -5,15 +5,15 @@ import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { onlySoundOfMp4, plainMp4 } from './mp4.js';
 import { languagesOf, pickSound } from './sound.js';
-import { statsOf } from './stats.js';
+import { sentAsItIs, sentByPlex, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
-import { SIZE, listOf, mainListOf, planOf } from './upscale.js';
+import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
 import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision }} Tools */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, server: string, onTv: boolean }} Tools server: its id, as two servers number their videos alike; onTv: this runs on the TV, which has no ffmpeg */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -46,7 +46,7 @@ function doneAt(item) {
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked, server, onTv }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** @param {string} id @param {boolean} [again] */
   const full = async (id, again) => saved.addTo(id, await inPlex(id, again));
   /** Those that reached the end in this play. @type {Set<string>} */
@@ -68,9 +68,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const { trueHd, dolbyVision, language } = await wanted(id);
     const sounds = media ? streams(media, 2) : [];
     const { alone, ...sound } = pickSound(sounds, trueHd, language);
-    const others = alone && media && sound.sound ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
-    // The others can't be hidden from the TV: Plex sends the right one.
-    const convert = sound.convert || !others;
+    // The TV picks among several in its own way, so it finds only the right one.
+    const others = media && sound.sound && !sound.convert && sounds.length > 1 ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
+    // They can't be hidden, and the TV would surely take another: Plex sends the right one.
+    const convert = sound.convert || (alone && !others);
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
     const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, convert && !sound.trueHd?.on);
     const here = await plex.here(media?.Part?.[0]);
@@ -119,13 +120,16 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   /** The TV's own word for how long a video is, where Plex has none. @type {Map<string, number>} */
   const lengths = new Map();
 
+  /** @param {string} id */
+  const upscaledId = (id) => `${server}/${id}`;
+
   /** What upscaling needs to know of an anime video. @param {string} id */
   async function enlarged(id) {
     const item = await full(id);
-    const { media, sound } = await chosen(id, item);
-    const file = media?.Part?.[0]?.file;
-    if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
-    if (!(await plex.here(media.Part[0]))) throw problem("Only MKStream on the PC can upscale, and only the videos on that PC.", 409);
+    if (onTv) throw problem('Only MKStream on the PC can upscale.', 409);
+    const { media, here, sound } = await chosen(id, item);
+    const part = media?.Part?.[0];
+    if (!part?.key || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
     const [picture] = streams(media, 1);
     if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
@@ -133,8 +137,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     return {
       tall: Number(media.height ?? 0),
       video: {
-        id,
-        file: String(file),
+        id: upscaledId(id),
+        file: here ? String(part.file) : (/** @type {import('./reply.js').Req} */ req, /** @type {import('./reply.js').Res} */ res) => plex.relay(req, res, String(part.key)),
         lengthMs,
         fps: Number(picture?.frameRate ?? 0),
         picture: Number(picture?.index ?? -1),
@@ -157,8 +161,15 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   return {
     setWatched,
 
-    /** Subtitles for it on the internet. @param {string} id @param {boolean} [again] ask the sites anew */
-    findSubtitles: (id, again) => search.find(id, playing(id), again),
+    /** How the converting that runs for it goes, for the small print. @param {string} id @param {boolean} upscaled the TV plays the upscaled one */
+    async sent(id, upscaled) {
+      const { media, sound } = await chosen(id, await full(id));
+      if (upscaled) return sentUpscaled(plex.machine, media, sound, !!sound && PASSED_ON.has(String(sound.codec)));
+      return sentByPlex({ machine: plex.machine, sound, session: await converted.converting(id) });
+    },
+
+    /** Subtitles for it on the internet. @param {string} id @param {{ again?: boolean, only?: string }} [how] */
+    findSubtitles: (id, how) => search.find(id, playing(id), how),
 
     /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
     async getSubtitles(id, pick) {
@@ -174,7 +185,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
      */
     async setUpscale(id, { on, atMs, lengthMs }) {
       if (on !== true) {
-        upscale.stop(id);
+        upscale.stop(upscaledId(id));
         return upscale.set(false).then(() => ({}));
       }
       if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
@@ -223,7 +234,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     /** Something about it was chosen anew: what the PC makes of it for the TV begins again. @param {string} id */
     begunAgain(id) {
       converted.stop(id);
-      upscale.stop(id);
+      upscale.stop(upscaledId(id));
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
@@ -259,12 +270,12 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
-        upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
+        upscale: extra === '' && !onTv && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
-        stats: statsOf(media, sound, convert, withoutVision, asMp4),
+        stats: statsOf(media, sound, convert ? sentByPlex({ machine: plex.machine, sound }) : sentAsItIs(plex.machine, media, { withoutVision, repacked: asMp4 }), withoutVision),
       };
     },
 
@@ -289,7 +300,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
       if (state === 'stopped') {
         converted.stop(id);
-        upscale.stop(id);
+        upscale.stop(upscaledId(id));
       }
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (duration > 0 && time >= doneAt({ ...all, duration })) {

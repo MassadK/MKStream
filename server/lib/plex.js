@@ -17,7 +17,7 @@ const HOPS = 4;
 /** @typedef {ReturnType<typeof createLine>} Plex one server, as the rest of MKStream sees it */
 /** @typedef {ReturnType<typeof createPlex>} HomePlex the one on this PC, and the account */
 /** @typedef {{ url: string, token: string, far?: boolean }} Where far: over the internet */
-/** @typedef {{ name: string, ownFiles?: boolean, where: () => Promise<Where>, lost?: () => void, refused?: () => void }} Server
+/** @typedef {{ name: string, ownFiles?: boolean, machine?: string, where: () => Promise<Where>, lost?: () => void, refused?: () => void }} Server
  *    ownFiles: its files are this PC's; lost, refused: it didn't answer, or didn't take the sign-in */
 /** @typedef {{ id: string, name: string, owned: boolean, token: string, connections: { uri: string, address: string, port: number, local: boolean, relay: boolean }[] }} Listed a server as plex.tv lists it */
 
@@ -140,6 +140,9 @@ function createLine({ server, identity, fetchPlex }) {
 
     here,
 
+    /** Which machine it is, as the player's small print names it. */
+    machine: server.machine ?? server.name,
+
     /** Whether it is reached over the internet. */
     far: async () => (await server.where()).far === true,
 
@@ -181,7 +184,7 @@ export function createPlex({ file, version, onTv = false, fetchPlex = fetch }) {
     };
   }
 
-  const home = createLine({ server: { name: 'Plex on the PC', ownFiles: true, where: store.read }, identity, fetchPlex });
+  const home = createLine({ server: { name: 'Plex on the PC', machine: 'The PC', ownFiles: true, where: store.read }, identity, fetchPlex });
 
   return {
     ...home,

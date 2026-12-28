@@ -138,6 +138,7 @@ test('with the PC off, the TV opens on the server that is on and plays from it',
   assert.deepEqual(await get(`${tv}/api/status`), { signedIn: true, chosen: true });
   assert.equal((await get(`${tv}/api/movies`)).total, 5);
   assert.deepEqual((await get(`${tv}/api/servers`)).servers.map((/** @type {any} */ s) => [s.name, s.chosen, s.up]), [['Study', false, false], ['Always on', true, true]]);
+  await post(`${tv}/api/movies/104/anime`, { anime: true });
   const { path, upscale } = await get(`${tv}/api/movies/104/play`);
   assert.equal(upscale, null);
   const r = await fetch(tv + path, { headers: { Range: 'bytes=4-7' } });

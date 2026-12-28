@@ -24,6 +24,9 @@ let otherPort = 0;
 let listed = null;
 /** @type {import('node:http').Server} */
 let app;
+/** What was to be upscaled. @type {import('../lib/upscale.js').Video[]} */
+const upscaled = [];
+const upscale = /** @type {import('../lib/upscale.js').Upscale} */ ({ on: async () => false, set: async () => {}, prepare: async (video) => void upscaled.push(video), piece: async () => null, stop() {}, close() {} });
 
 /** @param {import('node:http').Server} s */
 const open = async (s) => {
@@ -47,7 +50,7 @@ const start = () => {
     if (String(to).startsWith('https://')) throw new Error('that name leads nowhere');
     return fetch(to, init);
   });
-  return createApp({ version: '1', sampleDir: dir, dataDir: dir, pictures: join(dir, 'pictures'), plex: createPlex({ file: join(dir, 'plex.json'), version: '1', fetchPlex }) });
+  return createApp({ version: '1', sampleDir: dir, dataDir: dir, pictures: join(dir, 'pictures'), upscale, plex: createPlex({ file: join(dir, 'plex.json'), version: '1', fetchPlex }) });
 };
 
 before(async () => {
@@ -105,13 +108,19 @@ test('what is watched and chosen on one stays on that one, though their titles h
 test('a file that is not on this PC is read from its server, and only what needs the PC is left out', async () => {
   await post('/api/servers', { id: 'second' });
   const v = await get('/api/movies/104/play');
-  assert.equal(v.upscale, null);
+  // The PC can upscale it all the same: it reads it from there.
+  assert.equal((await post(v.upscale.ask, { on: true })).status, 200);
+  const [video] = upscaled;
+  assert.equal(video?.id, 'second/104');
+  const way = createServer((req, res) => typeof video?.file === 'function' && video.file(req, res));
+  const part = await fetch(await open(way), { headers: { Range: 'bytes=4-7' } });
+  assert.deepEqual([part.status, await part.text()], [206, 'ftyp']);
+  way.close();
   await post('/api/movies/103/dolbyVision', { on: true });
   const { dolbyVision } = await get('/api/movies/103');
   assert.deepEqual([dolbyVision.on, /Only MKStream on the PC/.test(dolbyVision.why)], [false, true]);
   assert.equal((await get('/api/movies/103/play')).path, '/media/movie/103');
   assert.equal((await fetch(`${base}/media/movie/103/vision.mp4`)).status, 404);
-  assert.equal((await post('/api/movies/104/upscale', { on: true })).status, 409);
   const r = await fetch(base + v.path, { headers: { Range: 'bytes=4-7' } });
   assert.deepEqual([r.status, await r.text()], [206, 'ftyp']);
   const sample = await readFile(new URL('../sample/sample.mp4', import.meta.url));

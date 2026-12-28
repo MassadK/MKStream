@@ -102,6 +102,7 @@ export function createServers({ plex, file, make, onTv = false, pcUp = async () 
   function lineTo(id, name) {
     return plex.line({
       name,
+      ...(id === HOME && { machine: 'The PC' }),
       where: () => whereIs(id),
       lost() {
         places.delete(id);

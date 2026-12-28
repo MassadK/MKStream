@@ -21,6 +21,9 @@ struct SubtitleTrack {
   bool picture = false;  // pictures of the text, as on a disc
 };
 
+// Name and value.
+using Rows = std::vector<std::pair<std::string, std::string>>;
+
 // Subtitles a site has for the video. They join its own once the owner picks them.
 struct SubtitleFind {
   std::string id, label;
@@ -58,7 +61,7 @@ struct VideoItem {
   std::vector<SubtitleTrack> subtitles;
   Languages languages;
   std::string subtitle_search;  // where the PC finds more on the internet ("" when it can't for this one)
-  std::vector<std::pair<std::string, std::string>> stats;  // the small print: "Bitrate", "58.2 Mbps"
+  Rows stats;  // the small print: "Bitrate", "58.2 Mbps"
   int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it
   int64_t credits_ms = 0;                      // where the credits begin, 0 the same
   std::string upscale;      // where the PC is asked to upscale it ("" when it isn't anime)
@@ -70,5 +73,9 @@ struct VideoItem {
 VideoItem read_video_item(std::string_view json);
 SubtitleFinds read_subtitle_finds(std::string_view json);
 SubtitleAdded read_subtitle_added(std::string_view json);
+// {"stats":[["Picture sent","As it is"]]}
+Rows read_rows(std::string_view json);
+// Newer values take the place of those with the same names.
+Rows with_newer(Rows rows, const Rows& newer);
 
 }  // namespace data

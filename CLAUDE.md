@@ -22,10 +22,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every id goes through `movies.find()` or
   `shows.find()`, so a library that wasn't chosen is never served. Plex addresses and tokens never reach
   the TV: pictures are `/pic/…`.
-- Sound: the TV has no TrueHD or DTS. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
+- Sound: the TV has no TrueHD, DTS, FLAC or Opus. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
   passed on, but as HDR10).
 - Spoken language: chosen for a movie or a whole show (`lib/switches.js`), on its page or beside the subtitles, only when the file has several.
-  LG's player takes the first soundtrack it can, so the others are hidden from it on the way (`onlySound`, the same kind of patch as for Dolby Vision);
+  LG's player takes the soundtrack the file marks as default, so the others are always hidden from it on the way (`onlySound`, the same kind of patch as for Dolby Vision);
   when a file can't be read or is of another kind, Plex converts the right one.
 - `lib/switches.js`: the TrueHD and Dolby Vision switches of a movie or show, off unless turned on. With Dolby Vision off the
   file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
@@ -42,10 +42,12 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   has neither language. Plex drops a fetched one when another is chosen in Plex's own apps. Plex writes a language in its own words: go by `languageOf`.
 - How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
   `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
-- The player's small print is `lib/stats.js` (what Plex knows of the file) and what the TV's player says (`PlayerScreen::stats`).
+- The player's small print is `lib/stats.js` (what Plex knows of the file, what the TV is sent and what converts it) and what the TV's player says
+  (`PlayerScreen::stats`). While something is converted, it asks `…/sent` every few seconds: Plex tells in `/transcode/sessions` whether graphics hardware helps.
 - Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
   (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
   so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
+  A video on another Plex server is read from there while it is made, through an address only this PC can open (`lib/doorway.js`).
   If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from

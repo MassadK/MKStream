@@ -10,6 +10,8 @@
 namespace data {
 
 enum class SubtitleFont { Clean, Round, Classic };
+// The languages looked for on the internet.
+enum class SubtitleSearch { Both, Arabic, English };
 
 struct SubtitleLook {
   static constexpr int kLeast = 10, kStep = 5;  // brightness, %
@@ -18,6 +20,7 @@ struct SubtitleLook {
   std::optional<theme::Color> own;        // the colour the owner set by its code
   int brightness = 100, hdr_brightness = 60;  // apart: the TV shows the same white much brighter in HDR
   SubtitleFont font = SubtitleFont::Clean;
+  SubtitleSearch search = SubtitleSearch::Both;
 
   int& shown_brightness(bool hdr) { return hdr ? hdr_brightness : brightness; }
   // The colour as it is drawn.
