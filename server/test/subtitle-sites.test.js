@@ -58,8 +58,8 @@ const fetchSite = async (/** @type {URL} */ url, /** @type {any} */ { method = '
   const q = url.searchParams;
   if (url.host === 'api.subdl.com') {
     if (q.get('api_key') !== 'good') return say({ status: false, error: 'api_key is not valid' }, 403);
-    if (q.get('type') === 'tv') return say({ status: true, subtitles: [{ release_name: 'Whole.Season', url: '/subtitle/season.zip', hi: false }] });
-    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
+    if (q.get('type') === 'tv') return say({ status: true, subtitles: [{ release_name: 'Whole.Season', url: '/subtitle/season.zip?api_key=good', hi: false, episode: null, episode_end: 0 }, { release_name: 'Later', url: '/subtitle/l.zip', episode_from: 3, episode_end: 6 }, { release_name: 'Other', url: '/subtitle/o.zip', episode: 1 }] });
+    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip?api_key=good' }, { release_name: 'Film.HDRip', url: '/subtitle/c.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
   }
   if (url.host === 'dl.subdl.com') return new Response(zipOf(url.pathname.endsWith('season.zip') ? [['readme.txt', srt('no')], ['Show.S01E02.srt', srt('second')], ['Show.S01E01.srt', srt('first')]] : [['x/film.srt', srt('مرحبا')]]));
   if (url.pathname.endsWith('/login')) return JSON.parse(body).password === 'right' ? say({ token: 'signed', base_url: 'vip-api.opensubtitles.com' }) : say({}, 401);
@@ -112,7 +112,7 @@ test('both sites stand in one list, Arabic first, and a picked one joins the vid
   const { found, note } = await get(at);
   assert.equal(note, '');
   assert.deepEqual(found.map((/** @type {any} */ f) => [f.label, `${f.site}, ${f.release}`, f.sure]), [
-    ['Arabic', 'OpenSubtitles, BluRay', true], ['Arabic', 'SubDL, Film.WEB-DL', false], ['Arabic', 'SubDL, Film.CAM', false], ['Arabic, machine translation', 'OpenSubtitles, BluRay', false],
+    ['Arabic', 'OpenSubtitles, BluRay', true], ['Arabic', 'SubDL, Film.WEB-DL', false], ['Arabic', 'SubDL, Film.HDRip', false], ['Arabic, machine translation', 'OpenSubtitles, BluRay', false],
     ['English', 'OpenSubtitles, BluRay', false], ['English, for hard of hearing', 'OpenSubtitles, BluRay', false],
   ]);
   const added = await (await post(at, { pick: found[1].id })).json();
@@ -126,9 +126,8 @@ test('both sites stand in one list, Arabic first, and a picked one joins the vid
   assert.equal((await get('/api/movies/101/play')).subtitles.length, 3);
   assert.equal((await get(at)).found.length, 4);
   assert.equal(plex.asked.filter((a) => a.includes('/subtitles')).length, 0);
-  // Never an address the site has no business with.
-  assert.match((await (await post(at, { pick: found[2].id })).json()).error, /can't be used/);
-  assert.ok(!asked.some((a) => a.url.host === 'elsewhere.test'));
+  // SubDL writes the key into its addresses: it goes no further.
+  assert.doesNotMatch(await readFile(join(dir, 'subtitles', 'list.json'), 'utf8') + JSON.stringify(added), /api_key|good/);
   usedUp = true;
   assert.match((await (await post(at, { pick: found[5].id })).json()).error, /used up/);
 });
@@ -139,7 +138,9 @@ test("an episode is asked for by its show, and taken out of a whole season's fil
   assert.ok(episode);
   const at = `/api/episodes/${episode.ratingKey}/subtitles/internet`;
   asked.length = 0;
-  const pick = (await get(at)).found.find((/** @type {any} */ f) => f.release === 'Whole.Season');
+  const { found } = await get(at);
+  assert.deepEqual([...new Set(found.filter((/** @type {any} */ f) => f.site === 'SubDL').map((/** @type {any} */ f) => f.release))], ['Whole.Season']);
+  const pick = found.find((/** @type {any} */ f) => f.release === 'Whole.Season');
   const q = asked.find((a) => a.url.host === 'api.opensubtitles.com')?.url.searchParams;
   assert.deepEqual([q?.get('season_number'), q?.get('episode_number'), q?.get('query')], ['1', '2', String(show?.title).toLowerCase()]);
   const { chosen } = await (await post(at, { pick: pick.id })).json();
