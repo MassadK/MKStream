@@ -30,7 +30,7 @@ const FILMS = [
   ['Thirteen Floors Down', 2015, ['Horror', 'Mystery'], 6.4, 90, '1080', false, 'stairs', 'g4', 'The building has twelve floors.'],
   ['One Match Left', 2020, ['Thriller', 'Drama'], 7.0, 120, '1080', false, 'match', 'g5', 'A cabin, a storm, and a single match.'],
   ['Twenty Moons', 2009, ['Sci-Fi', 'Family'], 7.3, 200, 'sd', false, 'moonp', 's_astro', 'A girl counts the moons, and one night there is one too many.'],
-  ['Desert Vacancy', 1998, ['Comedy', 'Crime'], 6.7, 300, '720', false, 'motel', 'e5', 'A motel with no guests, no road and a very full register.'],
+  ['Desert Vacancy', 1998, ['Animation', 'Comedy', 'Crime'], 6.7, 300, '720', false, 'motel', 'e5', 'A motel with no guests, no road and a very full register.'],
 ];
 
 /** @param {number} i @param {number} total */
@@ -49,8 +49,11 @@ function film(i, total) {
     summary,
     year: Math.max(1950, year - round * 3),
     duration: (95 + ((i * 7) % 50)) * 60_000,
-    audienceRating: Math.max(1, rating - round * 0.2),
-    audienceRatingImage: 'imdb://image.rating',
+    // Some lists name another site's score: IMDb's is then only in the full details.
+    audienceRating: i % 3 ? 9.6 : Math.max(1, rating - round * 0.2),
+    audienceRatingImage: i % 3 ? 'rottentomatoes://image.rating.upright' : 'imdb://image.rating',
+    imdb: Math.max(1, rating - round * 0.2),
+    Country: [{ tag: title === 'Desert Vacancy' ? 'Japan' : 'Norway' }],
     contentRating: 'PG-13',
     tagline: 'Somebody has to turn it off.',
     addedAt: Math.floor(Date.now() / 1000) - days * DAY - round * 400 * DAY - (total - i),
@@ -93,7 +96,7 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
   const asked = [];
 
   /** As Plex lists a movie: only its first genres and people, and no word on HDR. @param {any} f */
-  const brief = ({ hdr, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
+  const brief = ({ hdr, imdb, Country, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
   const extras = [['Trailer', 'trailer', 't4', 130], ['On the set', 'behindTheScenes', 't5', 1080], ['Deleted scenes', 'deletedScene', 't6', 540], ['The ending', 'featurette', 't2', 720]].map(([title, subtype, thumb, s], i) => ({
     ratingKey: String(5000 + i), title, subtype, duration: Number(s) * 1000, thumb: `/library/metadata/${5000 + i}/thumb/1?${thumb}`, Media: [{ width: 1280, height: 720, Part: [{ key: `/library/parts/${5000 + i}/1/file.mp4` }] }],
   }));
@@ -110,14 +113,16 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       const one = (/** @type {string} */ key, /** @type {string} */ title, /** @type {string} */ type) => ({ key, title, type, agent: 'tv.plex.agents.movie', language: 'en-US', contentChangedAt: 1 });
       return say({ Directory: [one('1', 'Movies', 'movie'), one('2', 'TV shows', 'show'), one('3', 'Anime', 'show'), one('4', 'Home videos', 'movie'), one('5', 'Music', 'artist')] });
     }
-    const section = /^\/library\/sections\/(\d+)\/(all|genre)$/.exec(path);
+    const section = /^\/library\/sections\/(\d+)\/(all|genre|country)$/.exec(path);
     if (section) {
       if (section[2] === 'genre') return say({ Directory: genres.map((title, i) => ({ key: String(i + 1), title })) });
+      if (section[2] === 'country') return say({ Directory: [{ key: '1', title: 'Japan' }, { key: '2', title: 'Norway' }] });
       if (section[1] !== '1') return say({ totalSize: 3, Metadata: section[1] === '4' && q.get('X-Plex-Container-Size') !== '0' ? [{ ...brief(film(0, 1)), ratingKey: '999', title: 'Private one' }] : [] });
       const has = (/** @type {any[] | undefined} */ tags, /** @type {string} */ id) => (tags ?? []).some((t) => String(t.id) === id);
       const some = films.filter((f) =>
         [...q].every(([k, v]) => {
           if (k === 'genre') return f.Genre.some((/** @type {any} */ g) => g.tag === genres[Number(v) - 1]);
+          if (k === 'country') return f.Country[0].tag === (v === '1' ? 'Japan' : 'Norway');
           if (k === 'hdr') return f.hdr;
           if (k === 'actor') return has(f.Role, v);
           if (k === 'director') return has(f.Director, v);
@@ -127,6 +132,9 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       const from = Number(q.get('X-Plex-Container-Start') ?? 0);
       return say({ totalSize: some.length, Metadata: some.slice(from, from + Number(q.get('X-Plex-Container-Size') ?? some.length)).map(brief) });
     }
+    const details = (/** @type {any} */ { hdr, imdb, ...f }) => ({ ...f, Rating: [{ image: 'imdb://image.rating', type: 'audience', value: imdb }, { image: 'rottentomatoes://image.rating.ripe', type: 'critic', value: 8.8 }] });
+    const several = /^\/library\/metadata\/(\d+(?:,\d+)+)$/.exec(path)?.[1]?.split(',');
+    if (several) return say({ Metadata: films.filter((x) => several.includes(x.ratingKey)).map(details) });
     const one = /^\/library\/metadata\/(\d+)(?:\/(matches|match))?$/.exec(path);
     const f = one && films.find((x) => x.ratingKey === one[1]);
     if (one && !f) return none();
@@ -139,7 +147,7 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       Object.assign(f, { guid: q.get('guid'), title: q.get('name') });
       return void res.writeHead(200).end();
     }
-    if (f) return say({ Metadata: [{ ...f, hdr: undefined, Rating: [{ image: 'imdb://image.rating', type: 'audience', value: f.audienceRating }, { image: 'rottentomatoes://image.rating.ripe', type: 'critic', value: 8.8 }], Extras: { Metadata: extras } }] });
+    if (f) return say({ Metadata: [{ ...details(f), Extras: { Metadata: extras } }] });
 
     if (path === '/:/scrobble' || path === '/:/unscrobble' || path === '/:/timeline') return void res.writeHead(200).end();
     if (path === '/photo/:/transcode') {

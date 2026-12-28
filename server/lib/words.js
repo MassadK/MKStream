@@ -78,6 +78,13 @@ export function fileFacts(item) {
   return rows.filter(([, value]) => value);
 }
 
+/** The IMDb score Plex gives with a title: "7.7", "" for none. Never another site's. @param {Json} item */
+export function imdbScore(item) {
+  const isImdb = (/** @type {unknown} */ image) => String(image ?? '').startsWith('imdb://');
+  const value = (item.Rating ?? []).find((/** @type {Json} */ r) => isImdb(r.image))?.value ?? (isImdb(item.audienceRatingImage) ? item.audienceRating : isImdb(item.ratingImage) ? item.rating : 0);
+  return Number(value) > 0 ? Number(value).toFixed(1) : '';
+}
+
 /** Every score Plex has: "IMDb 7.7", "Rotten Tomatoes 88% (critics)". @param {Json} item */
 export function scores(item) {
   const one = (/** @type {string} */ image, /** @type {number} */ value, /** @type {string} */ who) => {

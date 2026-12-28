@@ -1,7 +1,7 @@
 // One movie: its page, playing it and keeping its place in Plex, marking it watched, and Plex's "Fix match".
 import { createHash } from 'node:crypto';
 import { card, pictureOf } from './movies.js';
-import { bestMedia, fileFacts, hdrText, lengthText, resolutionText, scores, streams } from './words.js';
+import { bestMedia, fileFacts, hdrText, imdbScore, lengthText, resolutionText, scores, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {import('./movies.js').Movie} Movie */
@@ -79,7 +79,7 @@ export function createMovie({ plex, movies, pause = (ms) => new Promise((r) => s
     const { m, item } = await full(id, true);
     const media = bestMedia(item);
     const at = Number(item.viewOffset ?? 0);
-    const basic = card({ ...m, item, hdr: m.hdr || (!!media && !!hdrText(streams(media, 1)[0])) });
+    const basic = card({ ...m, item, rating: imdbScore(item) || m.rating, hdr: m.hdr || (!!media && !!hdrText(streams(media, 1)[0])) });
     const list = extras(item);
     const trailer = list.findIndex((x) => x.subtype === 'trailer');
     const v = item.updatedAt ?? 0;
@@ -97,8 +97,8 @@ export function createMovie({ plex, movies, pause = (ms) => new Promise((r) => s
       fileName: String(media?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
       scores: scores(item),
       age: String(item.contentRating ?? ''),
+      anime: m.anime,
       genres: (item.Genre ?? []).map((/** @type {Json} */ g) => String(g.tag)),
-      similar: await movies.similar(m),
       collection: await collection(m, item),
     };
   }

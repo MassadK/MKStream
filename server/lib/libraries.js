@@ -2,7 +2,7 @@
 // everything else in MKStream asks here first, so a library that wasn't chosen never appears.
 import { createStore } from './store.js';
 
-/** @typedef {{ key: string, name: string, type: 'movie' | 'show', agent: string, language: string, changed: number }} Library */
+/** @typedef {{ key: string, name: string, type: 'movie' | 'show', agent: string, language: string, changed: number, anime?: boolean }} Library anime: marked so by the owner */
 /** @typedef {ReturnType<typeof createLibraries>} Libraries */
 
 const FRESH_MS = 60_000;
@@ -45,11 +45,11 @@ export function createLibraries({ plex, file }) {
       await chosen.change({ shown: on, anime: clean(anime).filter((k) => on.includes(k)), done: true });
     },
 
-    /** The libraries behind the Movies section: films, without the anime ones. @returns {Promise<Library[]>} */
+    /** The chosen film libraries, the ones marked as anime too. @returns {Promise<Library[]>} */
     async movies() {
       const { shown, anime } = await chosen.read();
       if (!shown.length) return [];
-      return (await all()).filter((l) => l.type === 'movie' && shown.includes(l.key) && !anime.includes(l.key));
+      return (await all()).filter((l) => l.type === 'movie' && shown.includes(l.key)).map((l) => ({ ...l, anime: anime.includes(l.key) }));
     },
   };
 }

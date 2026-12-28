@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../app.js';
+import { isAnime } from '../lib/anime.js';
 import { searches } from '../lib/movie.js';
 import { createPlex } from '../lib/plex.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
-import { lengthText, scores, watchedText } from '../lib/words.js';
+import { imdbScore, lengthText, scores, watchedText } from '../lib/words.js';
 
 const { server: plexServer, films, asked } = createPretendPlex();
 let dir = '';
@@ -67,14 +68,42 @@ test('the picker lists movie and TV libraries, and only a chosen one is used', a
   assert.equal((await post('/api/movies/999/watched', { watched: true })).status, 404);
 });
 
-test('rows: going on, this week, this month, before; a genre has its own', async () => {
+test('rows: going on, this week, this month, before, then genres', async () => {
   const all = await get('/api/movies/rows');
-  assert.deepEqual(all.rows.map((/** @type {any} */ r) => [r.title, r.note]), [['Continue watching', '1 movie'], ['This week', '8 movies'], ['This month', '4 movies'], ['Added before that', 'The newest of them']]);
-  assert.ok(all.tabs.includes('Sci-Fi'));
-  const crime = await get('/api/movies/rows?tab=Crime');
+  assert.deepEqual(all.rows.slice(0, 5).map((/** @type {any} */ r) => [r.title, r.note]), [['Continue watching', '1 movie'], ['This week', '8 movies'], ['This month', '4 movies'], ['Added before that', 'The newest of them'], ['Drama', '10 movies']]);
   // Crime is Cold Harbor Lights' fourth genre: Plex's list doesn't name it.
-  assert.ok(titles(crime.rows[0]).includes('Cold Harbor Lights'));
-  assert.ok(!titles(crime.rows[2]).includes('Cold Harbor Lights'));
+  assert.deepEqual(titles(await get('/api/movies?genre=Crime&sort=name')), ['Cold Harbor Lights', 'Desert Vacancy', 'Night Freight', 'The Locksmith Knows']);
+  assert.ok(!all.rows.some((/** @type {any} */ r) => r.title === 'Family'), 'too few for a row');
+});
+
+test("the score is always IMDb's, also where Plex's list names another site's", async () => {
+  const { items } = await get('/api/movies');
+  assert.equal(items.length, 18);
+  for (const i of items) assert.equal(i.rating, /** @type {any} */ (films.find((f) => f.ratingKey === i.id)).imdb.toFixed(1), i.title);
+  assert.equal(imdbScore({ audienceRating: 9.6, audienceRatingImage: 'rottentomatoes://image.rating.upright', rating: 9 }), '');
+  assert.equal(imdbScore({ rating: 7, ratingImage: 'imdb://image.rating' }), '7.0');
+});
+
+test('anime films are recognized in a normal library, and can be corrected', async () => {
+  assert.deepEqual(titles(await get('/api/movies?genre=Anime')), ['Desert Vacancy']);
+  assert.deepEqual([(await get('/api/movies/118')).anime, (await get('/api/movies/101')).anime], [true, false]);
+  await post('/api/movies/118/anime', { anime: false });
+  await post('/api/movies/101/anime', { anime: true });
+  assert.deepEqual(titles(await get('/api/movies?genre=Anime')), ['Cold Harbor Lights']);
+  assert.equal((await get('/api/movies/101')).facts[0], 'Anime');
+  await post('/api/movies/118/anime', { anime: true });
+  await post('/api/movies/101/anime', { anime: false });
+  assert.equal((await post('/api/movies/999/anime', { anime: true })).status, 404);
+  assert.ok(isAnime({ genres: ['Anime'], countries: [] }) && isAnime({ library: { anime: true }, genres: [], countries: [] }));
+  assert.ok(!isAnime({ genres: ['Animation'], countries: ['France'] }));
+});
+
+test('a film library marked as anime stays out of the Movies lists, but its films open', async () => {
+  await post('/api/libraries', { shown: ['1', '3', '4'], anime: ['3', '4'] });
+  assert.equal((await get('/api/movies')).total, 18);
+  assert.equal((await fetch(`${base}/api/movies/999/watched`, { method: 'POST', body: '{"watched":false}' })).status, 200);
+  await post('/api/libraries', { shown: ['1', '3'], anime: ['3'] });
+  assert.equal((await fetch(`${base}/api/movies/999`)).status, 404);
 });
 
 test('a card has what a poster needs', async () => {
@@ -104,7 +133,6 @@ test("a movie's page", async () => {
   assert.deepEqual(m.file.slice(0, 4), [['Picture', '4K, HDR10, HEVC'], ['Sound', 'English 5.1, French stereo'], ['Subtitles', 'English, Arabic, French'], ['Size', '9.4 GB']]);
   assert.equal(m.fileName, 'Cold Harbor Lights.mp4');
   assert.equal(m.cast.at(-1).role, 'Director');
-  assert.ok(m.similar.length > 3 && !titles({ items: m.similar }).includes(m.title));
 });
 
 test('pictures come at the size asked, and are kept', async () => {

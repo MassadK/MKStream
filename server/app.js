@@ -2,12 +2,14 @@
 // Plex, and Plex itself uses it for matching and trailers.
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { createAnime } from './lib/anime.js';
 import { createLibraries } from './lib/libraries.js';
 import { sendFile } from './lib/media.js';
 import { createMovie } from './lib/movie.js';
 import { createMovies } from './lib/movies.js';
 import { createPictures, picturesDir } from './lib/pictures.js';
 import { createPlex } from './lib/plex.js';
+import { createRatings } from './lib/ratings.js';
 import { readBody, sendJson, sendPicture } from './lib/reply.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
@@ -30,7 +32,9 @@ export function createApp({
   pictures = picturesDir(dataDir),
 }) {
   const libraries = createLibraries({ plex, file: join(dataDir, 'libraries.json') });
-  const movies = createMovies({ plex, libraries });
+  const ratings = createRatings({ plex, file: join(dataDir, 'ratings.json') });
+  const anime = createAnime(join(dataDir, 'anime.json'));
+  const movies = createMovies({ plex, libraries, ratings, anime });
   const movie = createMovie({ plex, movies });
   const picture = createPictures({ plex, dir: pictures });
   /** @param {import('./lib/reply.js').Req} req */
@@ -54,7 +58,7 @@ export function createApp({
     }],
 
     ['GET', /^\/api\/movies$/, async (_req, res, _m, url) => sendJson(res, 200, await movies.search(url.searchParams))],
-    ['GET', /^\/api\/movies\/rows$/, async (_req, res, _m, url) => sendJson(res, 200, await movies.rows(url.searchParams.get('tab') ?? ''))],
+    ['GET', /^\/api\/movies\/rows$/, async (_req, res) => sendJson(res, 200, await movies.rows())],
     ['GET', /^\/api\/movies\/filters$/, async (_req, res) => sendJson(res, 200, await movies.filters())],
     ['GET', /^\/api\/movies\/(\d+)$/, async (_req, res, m) => sendJson(res, 200, await movie.page(m[1] ?? ''))],
     ['GET', /^\/api\/movies\/(\d+)\/play$/, async (_req, res, m, url) => sendJson(res, 200, await movie.play(m[1] ?? '', url.searchParams.get('extra') ?? ''))],
@@ -65,6 +69,11 @@ export function createApp({
     }],
     ['POST', /^\/api\/movies\/(\d+)\/watched$/, async (req, res, m) => {
       await movie.setWatched(m[1] ?? '', (await body(req)).watched === true);
+      sendJson(res, 200, { ok: true });
+    }],
+    ['POST', /^\/api\/movies\/(\d+)\/anime$/, async (req, res, m) => {
+      const { id } = await movies.find(m[1] ?? '');
+      await anime.correct(id, (await body(req)).anime === true);
       sendJson(res, 200, { ok: true });
     }],
     ['GET', /^\/api\/movies\/(\d+)\/matches$/, async (_req, res, m, url) => sendJson(res, 200, await movie.matches(m[1] ?? '', url.searchParams.get('name') ?? ''))],
