@@ -28,6 +28,9 @@ const SET_UP = 'On the PC, localhost:48190/subtitles sets up another site.';
 /** The words of a release's name. @param {string} name */
 const wordsOf = (name) => new Set(name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1));
 
+/** Made for an advert of it, not for it. */
+const ADVERT = /\b(trailer|teaser|promo)\b/i;
+
 /** What tells one release from another: the title and the year, or the episode, before it are the same for all. @param {string} release */
 const versionOf = (release) => release.replace(/^.*?\b((19|20)\d\d|s\d+e\d+)\b[ ._)\]-]*(?=\w)/i, '');
 
@@ -98,7 +101,7 @@ export function createSubtitleSearch({ plex, sites, saved }) {
         (e) => (problems.set(site.name, e.message), []),
       )));
       return answers.flat()
-        .filter(({ site, offer }) => !have.has(`${site.name}:${offer.ref}`))
+        .filter(({ site, offer }) => !have.has(`${site.name}:${offer.ref}`) && (!ADVERT.test(offer.release.replaceAll('_', ' ')) || ADVERT.test(about.title)))
         .map((x) => ({ ...x, sure: x.offer.exact || (file !== '' && x.offer.release.toLowerCase() === file.toLowerCase()), kind: kindOf({ ...x.offer, title: x.offer.release }), close: close(x.offer.release) }))
         // Those made for this very file, then what people wrote, the full ones, the nearest version, what most people took.
         .sort((x, y) => Number(y.sure) - Number(x.sure) || Number(x.offer.rough) - Number(y.offer.rough) || Number(!!x.kind) - Number(!!y.kind) || y.close - x.close || y.offer.score - x.offer.score)
