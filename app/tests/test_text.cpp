@@ -23,5 +23,8 @@ TEST("times are written as on the player") {
   CHECK_EQ(text::length_text(70 * 60'000), std::string("1h 10min"));
   CHECK_EQ(text::length_text(120 * 60'000), std::string("2h"));
   CHECK_EQ(text::length_text(45'000), std::string("45s"));
-  CHECK_EQ(text::clock_text(7, 5), std::string("07:05"));
+  CHECK_EQ(text::clock_text(7, 5), std::string("7:05 AM"));
+  CHECK_EQ(text::clock_text(0, 0), std::string("12:00 AM"));
+  CHECK_EQ(text::clock_text(12, 30), std::string("12:30 PM"));
+  CHECK_EQ(text::clock_text(21, 47), std::string("9:47 PM"));
 }

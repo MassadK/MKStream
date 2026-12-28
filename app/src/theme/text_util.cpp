@@ -34,7 +34,7 @@ bool has_rtl(std::string_view s) {
 
 std::string clock_text(int hour24, int minute) {
   char b[16];
-  std::snprintf(b, sizeof b, "%02d:%02d", hour24, minute);
+  std::snprintf(b, sizeof b, "%d:%02d %s", hour24 % 12 ? hour24 % 12 : 12, minute, hour24 < 12 ? "AM" : "PM");
   return b;
 }
 
