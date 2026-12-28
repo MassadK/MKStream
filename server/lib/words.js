@@ -8,6 +8,17 @@ const RESOLUTIONS = { '8k': 8, '4k': 7, 2160: 7, 1440: 6, 1080: 5, 720: 4, 576: 
 const SOUND_CODECS = { truehd: 'TrueHD', eac3: 'Dolby Digital Plus', ac3: 'Dolby Digital', dca: 'DTS', 'dca-ma': 'DTS', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm: 'PCM' };
 const PICTURE_CODECS = { hevc: 'HEVC', h264: 'H.264', av1: 'AV1', vc1: 'VC-1', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vp9: 'VP9' };
 
+const names = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
+/** In English: Plex writes each language in its own ("العربية"). @param {Json} s */
+export function languageOf(s) {
+  const code = String(s.languageCode || s.languageTag || '');
+  try {
+    return (code && names.of(code)) || String(s.language ?? 'Unknown');
+  } catch {
+    return String(s.language ?? 'Unknown');
+  }
+}
+
 /** 7,080,000 → "1h 58min". @param {number} ms */
 export function lengthText(ms) {
   const min = Math.round(ms / 60_000);
@@ -81,7 +92,7 @@ export const channelsText = (n) => ({ 1: 'mono', 2: 'stereo', 6: '5.1', 7: '6.1'
 export function soundText(s) {
   const codec = SOUND_CODECS[/** @type {keyof typeof SOUND_CODECS} */ (String(s.codec))] ?? '';
   const atmos = codec && /atmos/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`) ? 'Atmos' : '';
-  return [s.language ?? 'Unknown', codec, atmos, channelsText(s.channels)].filter(Boolean).join(' ');
+  return [languageOf(s), codec, atmos, channelsText(s.channels)].filter(Boolean).join(' ');
 }
 
 const joined = (/** @type {string[]} */ words) => [...new Set(words.filter(Boolean))].join(', ');
@@ -95,7 +106,7 @@ export function fileFacts(item) {
     const [video] = streams(media, 1);
     rows.push(['Picture', joined([resolutionText(media), hdrText(video), pictureCodec(media)])]);
     rows.push(['Sound', joined(streams(media, 2).map(soundText))]);
-    rows.push(['Subtitles', joined(streams(media, 3).map((s) => s.language ?? 'Unknown')) || 'None']);
+    rows.push(['Subtitles', joined(streams(media, 3).map(languageOf)) || 'None']);
     const size = (media.Part ?? []).reduce((/** @type {number} */ n, /** @type {Json} */ p) => n + Number(p.size ?? 0), 0);
     if (size) rows.push(['Size', sizeText(size)]);
   }

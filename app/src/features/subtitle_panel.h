@@ -1,5 +1,5 @@
 // The subtitles of the video that is playing, at the right over it: where the ones on the screen come from, which ones to
-// show, and their colour, brightness and font. The video stays bright beside it, so every change is seen at once.
+// show, more of them on the internet, and their colour, brightness and font. The video stays bright beside it, so every change is seen at once.
 #pragma once
 
 #include <functional>
@@ -17,6 +17,15 @@ class SubtitlePanel : public app::Screen {
  public:
   static constexpr float kW = 620;
 
+  // What the internet has for this video.
+  struct Online {
+    enum class State { Not, Searching, Done, Failed };
+    State state = State::Not;
+    std::vector<data::SubtitleFind> list;
+    int getting = -1;  // the one on its way
+    std::string note;  // what went wrong
+  };
+
   // What it shows and changes. It belongs to the player, whose video may go on to the next episode meanwhile.
   struct Subject {
     std::function<const std::vector<data::SubtitleTrack>&()> tracks;
@@ -24,6 +33,10 @@ class SubtitlePanel : public app::Screen {
     std::function<void(int)> choose;
     std::function<bool()> hdr;
     data::SubtitleLook& look;
+    std::function<bool()> can_search;
+    const Online& online;
+    std::function<void()> search;
+    std::function<void(size_t)> get;  // fetches that one, and shows it on the video
   };
   explicit SubtitlePanel(Subject subject);
   const char* name() const override { return "subtitles"; }
@@ -35,7 +48,16 @@ class SubtitlePanel : public app::Screen {
 
  private:
   enum class Part { List, Colors, Brightness, Fonts };
-  size_t rows() const { return subject_.tracks().empty() ? 0 : subject_.tracks().size() + 1; }  // the last is "Off"
+  // The list: the search, the video's own and "Off", then what the internet has.
+  struct Row {
+    enum Kind { Search, Track, Off, Find } kind;
+    size_t index = 0;
+  };
+  size_t rows() const;
+  Row row_at(size_t i) const;
+  size_t row_shown() const;  // the one in use
+  size_t first_find() const { return rows() - subject_.online.list.size(); }
+  void follow_online();
   ui::Rect row(size_t i) const;  // on the screen
   size_t color_shown() const;    // which swatch is the colour in use
   app::Outcome press();
@@ -45,8 +67,10 @@ class SubtitlePanel : public app::Screen {
   void keep_in_view();
   bool point(float x, float y);  // selects what is there
 
+  std::string none_yet() const;  // what is said while the video has none
   void draw_source(ui::Ctx& c) const;
   void draw_list(ui::Ctx& c) const;
+  void draw_note(ui::Ctx& c) const;
   void draw_colors(ui::Ctx& c) const;
   void draw_brightness(ui::Ctx& c) const;
   void draw_fonts(ui::Ctx& c) const;
@@ -55,6 +79,8 @@ class SubtitlePanel : public app::Screen {
   Part part_ = Part::List;
   size_t row_ = 0, color_ = 0, font_ = 0;
   bool picking_ = false;  // the colour picker is open in its place
+  Online::State seen_ = Online::State::Not;  // at the last frame
+  bool was_getting_ = false;
   ui::Scroll scroll_;
 };
 

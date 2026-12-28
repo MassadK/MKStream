@@ -3,7 +3,7 @@
 import { assText, decodeText, parseCues, plain } from './subtitles.js';
 import { complete, drawScreen, fill, readScreen } from './pgs.js';
 import { openMatroska } from './matroska.js';
-import { streams } from './words.js';
+import { languageOf, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {{ s: number, e: number, t?: string, n?: number }} Cue ms, ms, and its text, or its picture's number */
@@ -26,13 +26,17 @@ const problem = (/** @type {string} */ message, /** @type {number} */ status) =>
 /** @param {Json} s @param {Json} media */
 const usable = (s, media) => (s.key ? BESIDE.has(String(s.codec)) : media.container === 'mkv' && s.index !== undefined && (TEXT.has(String(s.codec)) || s.codec === 'pgs'));
 
-/** @param {Json} s */
-function describe(s) {
+/** For one a site offers, which may not say its form yet. @param {Json} s */
+export const readable = (s) => !(s.codec || s.format) || BESIDE.has(String(s.codec || s.format));
+
+/** What sets it apart from the full ones, '' for those. @param {Json} s */
+export function kindOf(s) {
   const said = `${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`;
-  const language = String(s.language ?? 'Unknown');
-  const kind = s.forced || /forced/i.test(said) ? 'only foreign speech' : s.hearingImpaired || /\bSDH\b|\bCC\b/.test(said) ? 'for hard of hearing' : /comment/i.test(said) ? 'commentary' : '';
-  return { language, kind, picture: s.codec === 'pgs', source: sourceOf(s) };
+  return s.forced || /forced/i.test(said) ? 'only foreign speech' : s.hearingImpaired || /\bSDH\b|\bCC\b/.test(said) ? 'for hard of hearing' : /comment/i.test(said) ? 'commentary' : '';
 }
+
+/** @param {Json} s */
+const describe = (s) => ({ language: languageOf(s), kind: kindOf(s), picture: s.codec === 'pgs', source: sourceOf(s) });
 
 /** Plex names the site for one it downloaded itself. @param {Json} s @returns {Source} */
 const sourceOf = (s) => (!s.key ? 'video' : s.providerTitle || s.sourceKey ? 'internet' : 'file');

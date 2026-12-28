@@ -29,6 +29,15 @@ TEST("the look of subtitles comes back as it was sent, and HDR has its own brigh
   CHECK(data::read_subtitle_look("broken").color == theme::kWhite);
 }
 
+TEST("what the internet has for a video is read, and the one that was added") {
+  const auto f = data::read_subtitle_finds(R"({"found":[{"id":"7","label":"Arabic","release":"BluRay","sure":true},{"id":"8","label":"English"}],"note":"x"})");
+  CHECK(f.list.size() == 2 && f.list[0].sure && !f.list[1].sure);
+  CHECK_EQ(f.list[0].id + f.list[0].label + f.list[0].release + f.note, std::string("7ArabicBluRayx"));
+  const auto a = data::read_subtitle_added(R"({"subtitles":[{"path":"/s/1","label":"Arabic","source":"internet"}],"chosen":"/s/1"})");
+  CHECK(a.tracks.size() == 1 && a.tracks[0].path == a.chosen && a.tracks[0].source == data::SubtitleSource::Internet);
+  CHECK(data::read_subtitle_finds("broken").list.empty() && data::read_subtitle_added("broken").chosen.empty());
+}
+
 TEST("a video says where its subtitles come from, and its small print") {
   const auto v = data::read_video_item(R"({"hdr":true,"subtitles":[{"label":"Arabic","source":"internet"},{"label":"English","source":"video","picture":true},{"label":"French"}],"stats":[["Bitrate","58.2 Mbps"]]})");
   CHECK(v.hdr);

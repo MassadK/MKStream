@@ -9,7 +9,6 @@
 #include "app/request.h"
 #include "data/seek.h"
 #include "features/service_menu.h"
-#include "features/subtitle_panel.h"
 #include "theme/text_util.h"
 #include "ui/movies.h"
 
@@ -25,6 +24,7 @@ constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
 constexpr float kReportMs = 10'000;
 constexpr float kCuesAgainMs = 1500;
+constexpr int kSearchMs = 45'000;      // a site on the internet answers, then Plex fetches the file
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
@@ -80,7 +80,7 @@ void PlayerScreen::select(Btn b) {
 
 std::string PlayerScreen::label(Btn b) const {
   switch (b) {
-    case Btn::Subtitles: return item_.subtitles.empty() ? "No subtitles" : "Subtitles: " + (track_ < 0 ? "off" : item_.subtitles[static_cast<size_t>(track_)].label);
+    case Btn::Subtitles: return item_.subtitles.empty() ? item_.subtitle_search.empty() ? "No subtitles" : "Find subtitles" : "Subtitles: " + (track_ < 0 ? "off" : item_.subtitles[static_cast<size_t>(track_)].label);
     case Btn::Back10: return "Back 10 seconds";
     case Btn::Play: return svc_.video.playing() ? "Pause" : "Play";
     case Btn::Forward10: return "Forward 10 seconds";
@@ -118,6 +118,8 @@ void PlayerScreen::go_on(data::VideoItem next) {
   next_asked_ = next_wanted_ = false;
   next_video_.reset();
   next_problem_.clear();
+  online_ = {};
+  ++online_ask_;
   begin(item_.resume_ms);
   choose_subtitles(usual_subtitles());
 }
@@ -277,6 +279,41 @@ void PlayerScreen::choose_subtitles(int track) {
   cues_done_ = true;
   asking_cues_ = false;
   if (track >= 0) ask_cues();
+}
+
+void PlayerScreen::search_subtitles() {
+  online_ = {.state = SubtitlePanel::Online::State::Searching, .list = {}, .getting = -1, .note = ""};
+  app::request<data::SubtitleFinds>(svc_, alive_, {.path = item_.subtitle_search, .timeout_ms = kSearchMs}, data::read_subtitle_finds, [this, ask = ++online_ask_](data::SubtitleFinds found, const std::string& problem) {
+    if (ask != online_ask_) return;
+    logx::info("subtitles on the internet: " + std::to_string(found.list.size()) + (problem.empty() ? "" : " (" + problem + ")"));
+    online_.state = problem.empty() ? SubtitlePanel::Online::State::Done : SubtitlePanel::Online::State::Failed;
+    online_.list = std::move(found.list);
+    online_.note = problem.empty() ? found.note : problem;
+  });
+}
+
+void PlayerScreen::get_subtitles(size_t find) {
+  if (find >= online_.list.size()) return;
+  online_.getting = static_cast<int>(find);
+  online_.note.clear();
+  const std::string body = "{\"pick\":" + json::quote(online_.list[find].id) + "}";
+  app::request<data::SubtitleAdded>(svc_, alive_, {.path = item_.subtitle_search, .body = body, .timeout_ms = kSearchMs}, data::read_subtitle_added, [this, find, ask = ++online_ask_](data::SubtitleAdded added, const std::string& problem) {
+    // The next episode may have begun.
+    if (ask != online_ask_) return;
+    online_.getting = -1;
+    const auto fresh = std::ranges::find(added.tracks, added.chosen, &data::SubtitleTrack::path);
+    if (!problem.empty() || fresh == added.tracks.end()) {
+      online_.note = problem.empty() ? "The PC's answer can't be read." : problem;
+      if (!panel_) note_ = "The subtitles didn't come. " + online_.note;
+      return;
+    }
+    online_.list.erase(online_.list.begin() + static_cast<std::ptrdiff_t>(find));
+    const int track = static_cast<int>(fresh - added.tracks.begin());
+    item_.subtitles = std::move(added.tracks);
+    subtitles_off_ = false;
+    wanted_ = item_.subtitles[static_cast<size_t>(track)].label;
+    choose_subtitles(track);
+  });
 }
 
 void PlayerScreen::ask_cues() {
@@ -535,7 +572,8 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
         if (track != track_) choose_subtitles(track);
       };
       out.open = std::make_unique<SubtitlePanel>(SubtitlePanel::Subject{
-          [this]() -> const std::vector<data::SubtitleTrack>& { return item_.subtitles; }, [this] { return track_; }, choose, [this] { return item_.hdr; }, look_});
+          [this]() -> const std::vector<data::SubtitleTrack>& { return item_.subtitles; }, [this] { return track_; }, choose, [this] { return item_.hdr; }, look_,
+          [this] { return !item_.subtitle_search.empty(); }, online_, [this] { search_subtitles(); }, [this](size_t find) { get_subtitles(find); }});
       panel_ = true;
       break;
     }

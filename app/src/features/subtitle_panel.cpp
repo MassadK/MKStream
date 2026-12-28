@@ -66,11 +66,31 @@ Color ink_on(Color c) { return c.r * 3 + c.g * 6 + c.b > 1100 ? kBackground : kW
 SubtitlePanel::SubtitlePanel(Subject subject) : subject_(std::move(subject)) {
   color_ = color_shown();
   font_ = static_cast<size_t>(subject_.look.font);
-  const int chosen = subject_.chosen();
-  row_ = chosen >= 0 ? static_cast<size_t>(chosen) : rows() ? rows() - 1 : 0;
+  row_ = row_shown();
+  seen_ = subject_.online.state;
   if (!rows()) part_ = Part::Colors;
   keep_in_view();
   scroll_.jump(scroll_.target());
+}
+
+size_t SubtitlePanel::rows() const {
+  const size_t own = subject_.tracks().size();
+  return (subject_.can_search() ? 1 : 0) + (own ? own + 1 : 0) + subject_.online.list.size();
+}
+
+SubtitlePanel::Row SubtitlePanel::row_at(size_t i) const {
+  if (subject_.can_search() && i-- == 0) return {Row::Search};
+  const size_t own = subject_.tracks().size();
+  if (i < own) return {Row::Track, i};
+  if (own && i == own) return {Row::Off};
+  return {Row::Find, i - (own ? own + 1 : 0)};
+}
+
+size_t SubtitlePanel::row_shown() const {
+  const size_t own = subject_.tracks().size(), first = subject_.can_search() ? 1 : 0;
+  if (!own) return 0;
+  const int chosen = subject_.chosen();
+  return first + (chosen >= 0 ? static_cast<size_t>(chosen) : own);
 }
 
 ui::Rect SubtitlePanel::row(size_t i) const { return {kX - kOut, kListTop + static_cast<float>(i) * kStep - scroll_.value(), kInner + 2 * kOut, kRowH}; }
@@ -88,6 +108,25 @@ void SubtitlePanel::keep_in_view() {
   if (y + kStep > scroll_.target() + shown) scroll_.to(y + kStep - shown);
 }
 
+void SubtitlePanel::follow_online() {
+  const auto& online = subject_.online;
+  // By itself when the video has nothing in the owner's languages: also for the next episode.
+  if (online.state == Online::State::Not && subject_.can_search() && std::ranges::none_of(subject_.tracks(), &data::SubtitleTrack::preferred)) subject_.search();
+  const bool getting = online.getting >= 0;
+  if (part_ == Part::List) {
+    if (seen_ == Online::State::Searching && online.state == Online::State::Done && !online.list.empty() && row_at(row_).kind == Row::Search) {
+      row_ = first_find();
+      keep_in_view();
+    }
+    if (was_getting_ && !getting && online.note.empty()) {
+      row_ = row_shown();
+      keep_in_view();
+    }
+  }
+  seen_ = online.state;
+  was_getting_ = getting;
+}
+
 void SubtitlePanel::update(ui::Ctx& c) {
   // The next episode may have begun, with fewer of them.
   if (row_ >= std::max<size_t>(1, rows())) {
@@ -95,6 +134,7 @@ void SubtitlePanel::update(ui::Ctx& c) {
     keep_in_view();
   }
   if (!rows() && part_ == Part::List) part_ = Part::Colors;
+  if (rows()) follow_online();
   scroll_.update(c.dt_ms, 55);
 }
 
@@ -107,14 +147,38 @@ void SubtitlePanel::draw(ui::Ctx& c) {
   draw_colors(c);
   draw_brightness(c);
   draw_fonts(c);
+  draw_note(c);
+}
+
+void SubtitlePanel::draw_note(ui::Ctx& c) const {
+  const auto& online = subject_.online;
   const int chosen = subject_.chosen();
-  if (chosen < 0 || !subject_.tracks()[static_cast<size_t>(chosen)].picture) return;
-  const gfx::TextStyle st{Font::Regular, 21, kMuted, 30};
+  std::string said = online.note;
+  if (said.empty() && part_ == Part::List && row_ < rows())
+    if (const Row r = row_at(row_); r.kind == Row::Find && !online.list[r.index].release.empty()) {
+      said = "Made for: " + online.list[r.index].release;
+      if (online.list[r.index].sure) said += ". The star means it fits this very file.";
+    }
+  if (said.empty() && chosen >= 0 && subject_.tracks()[static_cast<size_t>(chosen)].picture) said = "These subtitles are pictures from a disc: only their brightness can be changed.";
+  const gfx::TextStyle st{Font::Regular, 21, online.note.empty() ? kMuted : kSoft, 30};
   float y = kNoteY;
-  for (const auto& line : c.text.wrap(st, kInner, "These subtitles are pictures from a disc: only their brightness can be changed.")) {
-    c.text.draw(c.r, st, kX, y, line);
+  for (const auto& line : c.text.wrap(st, kInner, said)) {
+    if (y + 30 > kScreenH) break;
+    c.text.draw(c.r, st, kX, y, line, kInner);
     y += 30;
   }
+}
+
+std::string SubtitlePanel::none_yet() const {
+  const auto& online = subject_.online;
+  if (online.getting >= 0) return "Getting them…";
+  switch (online.state) {
+    case Online::State::Searching: return "Searching the internet…";
+    case Online::State::Done: return online.list.empty() ? "None on the internet either" : "Pick one from the internet";
+    case Online::State::Failed: return "The search didn't work";
+    case Online::State::Not: break;
+  }
+  return "No subtitles";
 }
 
 void SubtitlePanel::draw_source(ui::Ctx& c) const {
@@ -128,37 +192,62 @@ void SubtitlePanel::draw_source(ui::Ctx& c) const {
   c.icons.draw(c.r, t ? words(t->source).icon : "off", {d.x + 15, d.y + 15, 34, 34}, t ? kBackground : kSoft);
   const float x = d.x + disc + 20, room = kSource.x + kSource.w - 18 - x;
   c.text.draw(c.r, {Font::Regular, 21, kMuted, 28}, x, kSource.y + 14, t ? "Now showing: " + t->label : tracks.empty() ? "This video has none" : "Now showing", room);
-  c.text.draw(c.r, {Font::SemiBold, 26, kWhite, 38}, x, kSource.y + 42, t ? words(t->source).full : tracks.empty() ? "No subtitles" : "Subtitles are off", room);
+  c.text.draw(c.r, {Font::SemiBold, 26, kWhite, 38}, x, kSource.y + 42, t ? words(t->source).full : tracks.empty() ? none_yet() : "Subtitles are off", room);
 }
 
 void SubtitlePanel::draw_list(ui::Ctx& c) const {
   const auto& tracks = subject_.tracks();
+  const auto& online = subject_.online;
   const int chosen = subject_.chosen();
   c.r.push_clip({kScreenW - kW, kListTop, kW, kListBottom - kListTop});
   for (size_t i = 0; i < rows(); ++i) {
     const ui::Rect r = row(i);
     if (r.y >= kListBottom || r.y + r.h <= kListTop) continue;
-    const bool off = i == tracks.size(), on = part_ == Part::List && i == row_;
-    const bool shown = off ? chosen < 0 : static_cast<int>(i) == chosen;
+    const auto [kind, index] = row_at(i);
+    const bool on = part_ == Part::List && i == row_;
+    const bool shown = kind == Row::Off ? chosen < 0 : kind == Row::Track && static_cast<int>(index) == chosen;
+    // What stands in the row: its icon and name, and in smaller words what is at its right.
+    std::string icon = "search", name, more;
+    switch (kind) {
+      case Row::Search:
+        name = online.state == Online::State::Searching ? "Searching the internet…" : online.state == Online::State::Not ? "Search the internet" : "Search the internet again";
+        if (online.state == Online::State::Done) more = online.list.empty() ? "Nothing found" : std::to_string(online.list.size()) + " found";
+        if (online.state == Online::State::Failed) more = "Didn't work";
+        break;
+      case Row::Track: icon = words(tracks[index].source).icon, name = tracks[index].label, more = words(tracks[index].source).brief; break;
+      case Row::Off: icon = "off", name = "Off"; break;
+      case Row::Find: icon = "internet", name = online.list[index].label; break;
+    }
     if (on) c.r.rect(r, kWhite, 18);
     const Color ink = on ? kBackground : shown ? kWhite : kSoft;
-    c.icons.draw(c.r, off ? "off" : words(tracks[i].source).icon, {r.x + kOut, r.y + (r.h - 28) / 2, 28, 28}, ink);
+    c.icons.draw(c.r, icon, {r.x + kOut, r.y + (r.h - 28) / 2, 28, 28}, ink);
     const float x = r.x + kOut + 28 + 18;
-    const gfx::TextStyle name{on || shown ? Font::SemiBold : Font::Regular, 25, ink, r.h};
+    const gfx::TextStyle st{on || shown ? Font::SemiBold : Font::Regular, 25, ink, r.h}, small{Font::Regular, 21, on ? kOnWhite : kMuted, r.h};
     float right = r.x + r.w - kOut;
-    if (shown) c.icons.draw(c.r, "check", {right -= 26, r.y + (r.h - 26) / 2, 26, 26}, ink), right -= 14;
-    if (!off) {
-      // A long name takes the place of these words: the icon says it too.
-      const gfx::TextStyle st{Font::Regular, 21, on ? kOnWhite : kMuted, r.h};
-      const char* from = words(tracks[i].source).brief;
-      if (const float w = c.text.measure(st, from) + 14; c.text.measure(name, tracks[i].label) <= right - w - x) {
-        c.text.draw(c.r, st, right - w + 14, r.y, from);
-        right -= w;
-      }
+    if (kind == Row::Find) {
+      const auto& f = online.list[index];
+      const bool getting = online.getting == static_cast<int>(index);
+      if (f.sure && !getting) c.icons.draw(c.r, "star", {right -= 24, r.y + (r.h - 24) / 2, 24, 24}, ink), right -= 14;
+      const float w = c.text.measure(st, name) + 16;
+      c.text.draw(c.r, st, x, r.y, name, right - x);
+      // Which version it was made for tells them apart.
+      if (x + w < right) c.text.draw(c.r, small, x + w, r.y, getting ? "Getting it…" : f.release, right - x - w);
+      continue;
     }
-    c.text.draw(c.r, name, x, r.y, off ? "Off" : tracks[i].label, right - x);
+    if (shown) c.icons.draw(c.r, "check", {right -= 26, r.y + (r.h - 26) / 2, 26, 26}, ink), right -= 14;
+    // A long name takes the place of these words: the icon says it too.
+    if (const float w = c.text.measure(small, more) + 14; !more.empty() && c.text.measure(st, name) <= right - w - x) {
+      c.text.draw(c.r, small, right - w + 14, r.y, more);
+      right -= w;
+    }
+    c.text.draw(c.r, st, x, r.y, name, right - x);
   }
   c.r.pop_clip();
+  // How far down the list this is, when it is longer than its place.
+  if (const float all = static_cast<float>(rows()) * kStep, seen = kListBottom - kListTop; all > seen) {
+    const float h = std::max(30.f, seen * seen / all);
+    c.r.rect({kScreenW - 14, kListTop + (seen - h) * scroll_.value() / (all - seen), 4, h}, kFaint, 2);
+  }
 }
 
 void SubtitlePanel::draw_colors(ui::Ctx& c) const {
@@ -215,7 +304,19 @@ app::Outcome SubtitlePanel::press() {
   app::Outcome out;
   auto& look = subject_.look;
   switch (part_) {
-    case Part::List: subject_.choose(row_ < subject_.tracks().size() ? static_cast<int>(row_) : -1); break;
+    case Part::List:
+      if (row_ >= rows()) break;
+      switch (const auto [kind, index] = row_at(row_); kind) {
+        case Row::Search:
+          if (subject_.online.state != Online::State::Searching && subject_.online.getting < 0) subject_.search();
+          break;
+        case Row::Track: subject_.choose(static_cast<int>(index)); break;
+        case Row::Off: subject_.choose(-1); break;
+        case Row::Find:
+          if (subject_.online.getting < 0) subject_.get(index);
+          break;
+      }
+      break;
     case Part::Colors:
       if (color_ < kOwn) {
         look.color = kColors[color_].color;

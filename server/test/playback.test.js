@@ -11,6 +11,7 @@ import { plainMp4 } from '../lib/mp4.js';
 import { bitrateText, statsOf } from '../lib/stats.js';
 import { pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
+import { createSubtitleSearch } from '../lib/subtitle-search.js';
 import { visionSwitch } from '../lib/switches.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
 
@@ -278,6 +279,60 @@ test('where subtitles come from: the owner\'s own files first, then the video\'s
   assert.deepEqual(subtitles.map((/** @type {any} */ s) => [s.label, s.source]), [['Arabic', 'file'], ['Arabic 2', 'internet'], ['English', 'file']]);
   assert.equal(hdr, true);
   assert.equal((await get('/api/movies/102/play')).hdr, false);
+});
+
+test('subtitles from the internet: Arabic first, looking changes nothing, and the one picked joins the video', async () => {
+  const { subtitles, subtitleSearch: at } = await get('/api/movies/102/play');
+  assert.deepEqual(subtitles, []);
+  const changes = plex.asked.length;
+  const { found, note } = await get(at);
+  assert.equal(note, '');
+  assert.deepEqual(found.map((/** @type {any} */ f) => [f.label, f.sure]), [['Arabic', true], ['Arabic', false], ['English', true], ['English', false], ['English', false], ['English, for hard of hearing', false]]);
+  assert.match(found[0].release, /BluRay\.x264$/);
+  assert.equal(plex.asked.length, changes);
+
+  const added = await (await post(at, { pick: found[0].id })).json();
+  assert.deepEqual(added.subtitles.map((/** @type {any} */ s) => [s.path, s.label, s.source, s.preferred]), [[added.chosen, 'Arabic', 'internet', true]]);
+  assert.ok((await get(added.chosen)).cues.length > 0);
+  assert.equal(plex.asked.filter((a) => a.startsWith('PUT') && a.includes('/subtitles')).length, 1);
+  assert.equal((await get('/api/movies/102/play')).subtitles.length, 1);
+  // It isn't offered again.
+  assert.equal((await get(at)).found.length, 5);
+  // Not one that was found for another video.
+  assert.equal((await post('/api/movies/101/subtitles/internet', { pick: found[1].id })).status, 404);
+  assert.equal((await get('/api/movies/118/subtitles/internet')).found.length, 0);
+  assert.equal((await get('/api/movies/101/play?extra=0')).subtitleSearch, '');
+});
+
+test('a language is known by its code, and an old find is searched for again', async () => {
+  const one = (/** @type {object} */ more) => ({ streamType: 3, codec: 'srt', key: '/a', ...more });
+  assert.deepEqual(captionsOf({ Part: [{ Stream: [one({ id: 1, language: 'English', languageCode: 'eng' }), one({ id: 2, language: 'العربية', languageCode: 'ara' }), one({ id: 3, language: 'Français', languageCode: 'fra' }), one({ id: 4, languageCode: '??' })] }] }).map((s) => s.label), ['Arabic', 'English', 'French', 'Unknown']);
+
+  /** @type {any[]} */
+  const its = [];
+  let round = 0;
+  const search = createSubtitleSearch({ plex: /** @type {any} */ ({
+    get: async (/** @type {string} */ _p, /** @type {any} */ q) => ({ Stream: q.language === 'ar' ? [{ key: `/s/${++round}`, sourceKey: '/site/5', codec: 'srt' }] : [] }),
+    send: async (/** @type {string} */ _m, /** @type {string} */ _p, /** @type {any} */ q) => {
+      if (q.key !== '/s/2') throw new Error('Plex has no such title.');
+      its.push(one({ id: 9, language: 'العربية', languageCode: 'ara', sourceKey: '/site/5' }));
+    },
+  }) });
+  const look = async () => ({ item: {}, media: { Part: [{ Stream: [...its] }] } });
+  const { found } = await search.find('1', look);
+  assert.equal((await search.get('1', found[0]?.id ?? '', look)).track, '9');
+});
+
+test('one language that fails leaves the other, and both failing says why', async () => {
+  const stream = { key: '/s/1', codec: 'srt', title: 'A' };
+  const failing = (/** @type {string[]} */ bad) => createSubtitleSearch({ plex: /** @type {any} */ ({ get: async (/** @type {string} */ _p, /** @type {any} */ q) => {
+    if (bad.includes(q.language)) throw new Error('Plex answered 500.');
+    return { Stream: [stream, { ...stream, codec: 'vobsub' }] };
+  } }) });
+  const look = async () => ({ item: {}, media: { Part: [{ Stream: [] }] } });
+  const { found, note } = await failing(['ar']).find('1', look);
+  assert.deepEqual([found.map((f) => f.label), note], [['English'], "Arabic couldn't be searched. Plex answered 500."]);
+  await assert.rejects(failing(['ar', 'en']).find('1', look), /Plex answered 500/);
 });
 
 test('the look of subtitles is kept, and nonsense is left out', async () => {
