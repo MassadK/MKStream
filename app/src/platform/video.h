@@ -90,6 +90,8 @@ class Video {
   std::atomic<uint64_t> doubt_at_{0};
   // The player told the video's size (it decodes a picture) or its time: a stream that plays, not just loads.
   std::atomic<bool> picture_known_{false}, reseeked_{false};
+  // The start was sought at loadCompleted and the player said it's there; the first time it tells must agree.
+  std::atomic<bool> sought_{false}, start_unproven_{false};
   // currentTime's unit: 0 not known yet, 1 ms, 1000 s (from two events some time apart).
   int time_scale_ = 0, time_events_ = 0;
   double time_first_ = 0;

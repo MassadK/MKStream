@@ -1,5 +1,6 @@
 #include "app/log.h"
 
+#include <chrono>
 #include <csignal>
 #include <execinfo.h>
 #include <sys/resource.h>
@@ -49,7 +50,16 @@ void on_crash(int sig) {
   std::raise(sig);
 }
 
-void push(const char* level, const std::string& text) {
+// Seconds since the app began, so that waits can be read from the log.
+std::string stamped(const std::string& text) {
+  static const auto began = std::chrono::steady_clock::now();
+  char at[32];
+  std::snprintf(at, sizeof at, "%.2f ", std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count());
+  return at + text;
+}
+
+void push(const char* level, const std::string& said) {
+  const std::string text = stamped(said);
   std::fprintf(stderr, "[%s] %s\n", level, text.c_str());
   std::lock_guard lock(g_mutex);
   if (FILE* f = file()) {

@@ -41,7 +41,8 @@ export function sentByPlex({ machine, sound, session }) {
   const [reads, writes] = [!!session?.transcodeHwDecoding, !!session?.transcodeHwEncoding];
   const on = reads && writes ? 'graphics hardware' : reads || writes ? 'processor and graphics hardware' : 'processor';
   const how = !session || !(picture || voice) ? '' : picture && voice && on !== 'processor' ? `picture on ${on}, sound on processor` : picture ? on : 'processor';
-  const speed = Number(session?.speed) > 0 ? `${Number(session?.speed).toFixed(1)}x speed` : '';
+  // Plex rests once it is far enough ahead of the TV, and then names a speed of 0.
+  const speed = session?.throttled ? 'resting, far ahead' : Number(session?.speed) > 0 ? `${Number(session?.speed).toFixed(1)}x speed` : '';
   return sentRows(
     machine,
     picture ? `Converted, ${pictureCodec({ videoCodec: session?.sourceVideoCodec })} to ${pictureCodec({ videoCodec: session?.videoCodec })}` : 'As it is',

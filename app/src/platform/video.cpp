@@ -33,6 +33,11 @@ uint64_t ticks_ms() {
 constexpr int64_t kSoundNotSupported = 200;
 // Unless nothing plays this long after it.
 constexpr uint64_t kDoubtMs = 20'000;
+// Whether a video that should begin at `start` does: it may begin a little before, where a whole picture is.
+bool near_start(double at, int64_t start) {
+  const double s = static_cast<double>(start);
+  return at >= s / 2 && at > s - 15'000 && at < s + 15'000;
+}
 }  // namespace
 
 #ifdef MKS_WEBOS
@@ -129,6 +134,11 @@ void Video::on_message(const char* kind, const std::string& text) {
     const double v = t["currentTime"].valid() ? t["currentTime"].num(-1) : t.num(-1);
     if (time_events_++ < 3) logx::info("video time: " + text.substr(0, 160));
     if (v < 0) return;
+    // The player said it had found the start, but it is elsewhere: sought once more. Its unit may not be known yet.
+    if (playing_ && start_unproven_.exchange(false) && !near_start(v, started_at_) && !near_start(v * 1000, started_at_)) {
+      logx::info("video: not at its start, sought again");
+      return seek(started_at_);
+    }
     const uint64_t now = ticks_ms();
     if (time_scale_ == 0) {
       if (time_first_at_ == 0) {
@@ -163,10 +173,12 @@ void Video::on_message(const char* kind, const std::string& text) {
       doubt_at_ = 0;
       state_ = "Playing";
       if (!buffering_) clock_run(true);
-      // The start once more when it first plays: LG's player can ignore a seek made at loadCompleted.
+      // The start once more when it first plays: LG's player can ignore a seek made at loadCompleted. Not when it
+      // said it got there: a second seek empties what it had read, and the picture stays black for longer.
       if (!reseeked_) {
         reseeked_ = true;
-        seek_to = started_at_.load();
+        if (sought_) start_unproven_ = true;
+        else seek_to = started_at_.load();
         if (muted_) mute_again = true;
       }
     } else if (r["paused"].valid()) {
@@ -187,6 +199,8 @@ void Video::on_message(const char* kind, const std::string& text) {
       state_ = "Starting…";
       // Where to begin: sought once the player has the video (asked earlier, LG's player ignores it).
       seek_to = pending_seek_.exchange(0);
+    } else if (r["seekDone"].valid()) {
+      if (!playing_ && pending_seek_ == 0) sought_ = true;
     } else if (r["bufferingStart"].valid()) {
       buffering_ = true;
       clock_run(false);
@@ -217,7 +231,7 @@ void Video::on_message(const char* kind, const std::string& text) {
 
 bool Video::start(const std::string& url, int width, int height, int64_t start_ms, bool after_unload) {
   ++gen_;
-  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = false;
+  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = false;
   time_scale_ = 0;
   duration_ms_ = 0;
   time_events_ = 0;
@@ -373,6 +387,7 @@ void Video::pause() {
   call("pause", "");
 }
 void Video::seek(int64_t ms) {
+  start_unproven_ = false;  // moved since
   ended_ = false;
   clock_at(ms < 0 ? 0 : ms);
   call("seek", ",\"position\":" + std::to_string(ms < 0 ? 0 : ms));
