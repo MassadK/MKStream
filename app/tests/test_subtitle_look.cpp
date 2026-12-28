@@ -1,0 +1,39 @@
+#include "check.h"
+#include "data/subtitle_look.h"
+#include "data/video_item.h"
+
+TEST("a colour's code is read and written") {
+  CHECK(data::color_of("#ffd84A") == theme::hex(0xffd84a));
+  CHECK(data::color_of("12ab9f") == theme::hex(0x12ab9f));
+  CHECK(!data::color_of("#ffd84"));
+  CHECK(!data::color_of("#ffd8zz"));
+  CHECK(!data::color_of(""));
+  CHECK_EQ(data::color_code(theme::hex(0xffd84a)), std::string("#FFD84A"));
+}
+
+TEST("a colour found by eye has the same code after going through the bars") {
+  for (const uint32_t rgb : {0xffffffu, 0x000000u, 0xff0000u, 0xffd84au, 0x9be8a0u, 0x9fd0ffu, 0x12ab9fu, 0xc04080u}) CHECK_EQ(data::color_code(data::to_color(data::to_hsv(theme::hex(rgb)))), data::color_code(theme::hex(rgb)));
+  CHECK(data::to_color({360, 1, 1}) == theme::hex(0xff0000));
+}
+
+TEST("the look of subtitles comes back as it was sent, and HDR has its own brightness") {
+  auto look = data::read_subtitle_look(R"({"color":"#ffd84a","own":"","brightness":100,"hdrBrightness":50,"font":"classic"})");
+  CHECK(!look.own);
+  CHECK(look.font == data::SubtitleFont::Classic);
+  CHECK(look.ink(false) == theme::hex(0xffd84a));
+  CHECK(look.ink(true) == theme::hex(0x806c25));
+  look.own = theme::hex(0x12ab9f);
+  look.shown_brightness(false) = 85;
+  CHECK_EQ(data::to_json(look), std::string(R"({"color":"#ffd84a","own":"#12ab9f","brightness":85,"hdrBrightness":50,"font":"classic"})"));
+  CHECK_EQ(data::to_json(data::read_subtitle_look(data::to_json(look))), data::to_json(look));
+  CHECK(data::read_subtitle_look("broken").color == theme::kWhite);
+}
+
+TEST("a video says where its subtitles come from, and its small print") {
+  const auto v = data::read_video_item(R"({"hdr":true,"subtitles":[{"label":"Arabic","source":"internet"},{"label":"English","source":"video","picture":true},{"label":"French"}],"stats":[["Bitrate","58.2 Mbps"]]})");
+  CHECK(v.hdr);
+  CHECK(v.subtitles[0].source == data::SubtitleSource::Internet);
+  CHECK(v.subtitles[1].source == data::SubtitleSource::Video && v.subtitles[1].picture);
+  CHECK(v.subtitles[2].source == data::SubtitleSource::File);
+  CHECK_EQ(v.stats[0].first + v.stats[0].second, std::string("Bitrate58.2 Mbps"));
+}

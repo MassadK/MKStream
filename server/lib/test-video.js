@@ -42,7 +42,7 @@ export function createTestVideo({ sampleDir, ownDir }) {
       const v = await find();
       const languages = v.subtitles.map((s) => s.label).join(' and ');
       const facts = languages ? [`Subtitles: ${languages}`] : ['No subtitles'];
-      const subtitles = v.subtitles.map((s, i) => ({ path: `/api/subtitles/${i}`, label: s.label }));
+      const subtitles = v.subtitles.map((s, i) => ({ path: `/api/subtitles/${i}`, label: s.label, source: 'file' }));
       if (v.own) {
         const about = 'Your own test video, from the data/test-video folder on the PC.';
         return { title: parse(v.file).name, about, facts, path: '/media/test-video', art: '/art/sample.jpg', width: 0, height: 0, durationMs: 0, subtitles };

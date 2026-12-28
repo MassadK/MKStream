@@ -21,8 +21,9 @@ namespace {
 
 // theme::Font order, then the Arabic partner of each.
 constexpr const char* kFiles[] = {"Poppins-Regular.ttf",         "Poppins-Medium.ttf",          "Poppins-SemiBold.ttf",
+                                  "BalooBhaijaan2-SemiBold.ttf",  "Amiri-Bold.ttf",
                                   "IBMPlexSansArabic-Medium.ttf", "IBMPlexSansArabic-SemiBold.ttf"};
-constexpr int kArabic[] = {3, 3, 4};
+constexpr int kArabic[] = {5, 5, 6, 3, 4};  // Round and Classic have Arabic letters themselves
 static_assert(sizeof(kArabic) / sizeof(kArabic[0]) == static_cast<size_t>(theme::Font::Count));
 constexpr const char* kEllipsis = "\xE2\x80\xA6";
 // HarfBuzz measures in 1/64 px, as FreeType does.

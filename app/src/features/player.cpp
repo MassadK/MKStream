@@ -9,7 +9,7 @@
 #include "app/request.h"
 #include "data/seek.h"
 #include "features/service_menu.h"
-#include "features/subtitle_list.h"
+#include "features/subtitle_panel.h"
 #include "theme/text_util.h"
 #include "ui/movies.h"
 
@@ -30,40 +30,52 @@ constexpr float kNextMs = 10'000;  // the next episode starts this long after it
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
 constexpr float kBarY = 808, kBarH = 10;
 constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitleBottomMoving = 960;
+constexpr float kStatsRight = 1896, kStatsBottom = 1056, kStatsBottomControls = 780, kStatsBottomMoving = 960;
 }  // namespace
 
 PlayerScreen::PlayerScreen(app::Services& svc, data::VideoItem video, int64_t at_ms) : svc_(svc), item_(std::move(video)) {
-  for (size_t i = 0; i < buttons().size(); ++i)
-    if (buttons()[i].id == Btn::Play) focus_ = i;
+  select(Btn::Play);
   begin(at_ms);
   choose_subtitles(usual_subtitles());
+  app::request<data::SubtitleLook>(svc_, alive_, {.path = "/api/subtitle-look", .in_order = true}, data::read_subtitle_look, [this](data::SubtitleLook look, const std::string& problem) {
+    // Not over a change made meanwhile.
+    if (!problem.empty() || panel_ || !saved_look_.empty()) return;
+    look_ = look;
+    saved_look_ = data::to_json(look_);
+  });
 }
 
 PlayerScreen::~PlayerScreen() {
+  if (panel_) save_look();
   report("stopped");
   svc_.video.stop();
 }
 
-// One row, play in the exact middle of the screen.
-const std::vector<PlayerScreen::Placed>& PlayerScreen::buttons() const {
+std::vector<PlayerScreen::Placed> PlayerScreen::buttons() const {
   constexpr float y = 880, big = 108, small = 76, gap = 20, group = 54, mid = kScreenW / 2;
   constexpr float top = y + (big - small) / 2;
   constexpr float left = mid - big / 2 - gap - small, right = mid + big / 2 + gap;
-  constexpr float more = right + small + group;
-  static const std::vector<Placed> usual = {
+  std::vector<Placed> all = {
       {Btn::Subtitles, {left - group - small, top, small, small}},
       {Btn::Back10, {left, top, small, small}},
       {Btn::Play, {mid - big / 2, y, big, big}},
       {Btn::Forward10, {right, top, small, small}},
-      {Btn::Service, {more, top, small, small}},
   };
-  static const std::vector<Placed> anime = [] {
-    auto all = usual;
-    all.back() = {Btn::Upscale, {more, top, small, small}};
-    all.push_back({Btn::Service, {more + small + gap, top, small, small}});
-    return all;
-  }();
-  return item_.upscale.empty() ? usual : anime;
+  float x = right + small + group;
+  const auto add = [&](Btn b) {
+    all.push_back({b, {x, top, small, small}});
+    x += small + gap;
+  };
+  if (!item_.upscale.empty()) add(Btn::Upscale);
+  if (!item_.stats.empty()) add(Btn::Stats);
+  add(Btn::Service);
+  return all;
+}
+
+void PlayerScreen::select(Btn b) {
+  const auto all = buttons();
+  for (size_t i = 0; i < all.size(); ++i)
+    if (all[i].id == b) focus_ = i;
 }
 
 std::string PlayerScreen::label(Btn b) const {
@@ -72,6 +84,7 @@ std::string PlayerScreen::label(Btn b) const {
     case Btn::Back10: return "Back 10 seconds";
     case Btn::Play: return svc_.video.playing() ? "Pause" : "Play";
     case Btn::Forward10: return "Forward 10 seconds";
+    case Btn::Stats: return stats_ ? "Hide stats" : "Show stats";
     case Btn::Upscale: return up_ == Up::On ? "Upscale is on" : up_ == Up::Asked ? "Upscale is starting" : "Upscale to 4K";
     case Btn::Service: return "LG service menu";
   }
@@ -98,6 +111,7 @@ void PlayerScreen::go_on(data::VideoItem next) {
   report("stopped");
   svc_.video.stop();
   item_ = std::move(next);
+  select(Btn::Play);
   pending_ = -1;
   controls_ = on_bar_ = intro_left_ = was_playing_ = false;
   next_ = Next::Not;
@@ -284,15 +298,54 @@ void PlayerScreen::ask_cues() {
   });
 }
 
-void PlayerScreen::draw_subtitles(ui::Ctx& c, float bottom) {
+void PlayerScreen::draw_subtitles(ui::Ctx& c, const ui::SubtitlePlace& place) {
   const int64_t at = svc_.video.position_ms();
-  ui::subtitle(c, data::text_at(cues_, at), bottom);
+  const auto text = data::text_at(cues_, at);
+  ui::subtitle(c, text, place, look_.font, look_.ink(item_.hdr));
   const auto pictures = data::pictures_at(cues_, at);
   const std::string base = item_.subtitles[static_cast<size_t>(track_)].path + "/";
   if (pictures.now >= 0)
-    if (const auto* t = c.images.get(base + std::to_string(pictures.now), 0)) ui::subtitle_picture(c, *t, bottom);
+    if (const auto* t = c.images.get(base + std::to_string(pictures.now), 0)) ui::subtitle_picture(c, *t, place, look_.tint(item_.hdr));
   for (const int n : pictures.next)
     if (n >= 0) c.images.get(base + std::to_string(n), 1);
+}
+
+void PlayerScreen::draw_beside_panel(ui::Ctx& c) {
+  constexpr float left = kScreenW - SubtitlePanel::kW;
+  const ui::SubtitlePlace place{kSubtitleBottom, left / 2, left - 140};
+  if (track_ < 0) return;
+  draw_subtitles(c, place);
+  // While nobody speaks, a line to judge the look by.
+  const auto& t = item_.subtitles[static_cast<size_t>(track_)];
+  if (!t.picture && data::text_at(cues_, svc_.video.position_ms()).empty())
+    ui::subtitle(c, t.label.starts_with("Arabic") ? "هكذا تظهر الترجمة" : "This is how subtitles look", place, look_.font, look_.ink(item_.hdr));
+}
+
+std::vector<std::pair<std::string, std::string>> PlayerScreen::stats() const {
+  auto rows = item_.stats;
+  const auto& v = svc_.video;
+  // The rest is about the file: this says what the TV gets instead.
+  if (up_ == Up::On)
+    for (auto& [name, value] : rows)
+      if (name == "Playing") value = "Upscaled to 4K on the PC, about 25 Mbps";
+  if (v.seen_width() > 0) rows.emplace_back("On the TV", std::to_string(v.seen_width()) + " x " + std::to_string(v.seen_height()));
+  rows.emplace_back("Subtitles", track_ < 0 ? "Off" : item_.subtitles[static_cast<size_t>(track_)].label);
+  rows.emplace_back("Player", v.buffering() ? "Loading" : v.state());
+  return rows;
+}
+
+void PlayerScreen::save_look() {
+  const std::string now = data::to_json(look_);
+  if (now == saved_look_) return;
+  saved_look_ = now;
+  app::tell(svc_, "/api/subtitle-look", now);
+}
+
+void PlayerScreen::back_on_top() {
+  if (!std::exchange(panel_, false)) return;
+  save_look();
+  controls_ = true;
+  shown_at_ = last_ms_;
 }
 
 void PlayerScreen::report(const char* state) {
@@ -331,10 +384,12 @@ void PlayerScreen::draw(ui::Ctx& c) {
   const auto& v = svc_.video;
   if (next_ == Next::Shown) return draw_next(c);
   const bool intro = intro_shown();
+  if (panel_) return draw_beside_panel(c);
   if (controls_)
     c.r.gradient({0, 0, kScreenW, kScreenH}, ui::Dir::Down,
                  {{0, hex(0x060809, 184)}, {0.24f, hex(0x060809, 0)}, {0.48f, hex(0x060809, 0)}, {0.92f, hex(0x060809, 240)}});
-  if (track_ >= 0 && !v.failed()) draw_subtitles(c, controls_ ? kSubtitleBottomControls : intro ? kSubtitleBottomIntro : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom);
+  if (stats_) ui::small_print(c, stats(), kStatsRight, controls_ ? kStatsBottomControls : pending_ >= 0 ? kStatsBottomMoving : kStatsBottom);
+  if (track_ >= 0 && !v.failed()) draw_subtitles(c, {controls_ ? kSubtitleBottomControls : intro ? kSubtitleBottomIntro : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom});
   if (controls_) draw_controls(c);
   else if (pending_ >= 0) draw_moving_line(c);
   else if (intro) draw_intro(c);
@@ -377,10 +432,11 @@ void PlayerScreen::draw_controls(ui::Ctx& c) {
     c.text.draw(c.r, st, kBarX + kBarW - c.text.measure(st, left), kBarY + 26, left);
   }
 
-  for (size_t i = 0; i < buttons().size(); ++i) {
-    const auto& [id, box] = buttons()[i];
+  const auto all = buttons();
+  for (size_t i = 0; i < all.size(); ++i) {
+    const auto& [id, box] = all[i];
     const bool on = !on_bar_ && i == focus_;
-    const char* icon = id == Btn::Subtitles ? "subtitles" : id == Btn::Service ? "wrench" : id == Btn::Upscale ? "expand" : v.playing() ? "pause" : "play";
+    const char* icon = id == Btn::Subtitles ? "subtitles" : id == Btn::Service ? "wrench" : id == Btn::Upscale ? "expand" : id == Btn::Stats ? "stats" : v.playing() ? "pause" : "play";
     ui::round_button(c, box, icon, id == Btn::Back10 ? "\xE2\x88\x92" "10" : id == Btn::Forward10 ? "+10" : "", on);
     if (on) c.text.draw_centered(c.r, {Font::Medium, 25, kWhite}, box.x + box.w / 2, 880 + 108 + 10, label(id));
   }
@@ -473,15 +529,14 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
   app::Outcome out;
   switch (b) {
     case Btn::Subtitles: {
-      std::vector<std::string> names;
-      for (const auto& s : item_.subtitles) names.push_back(s.label);
-      out.open = std::make_unique<SubtitleList>(std::move(names), track_, [this](int track, const std::string& name) {
-        // The next episode may have begun meanwhile, with others.
-        if (track >= static_cast<int>(item_.subtitles.size())) return;
+      const auto choose = [this](int track) {
         subtitles_off_ = track < 0;
-        wanted_ = name;
-        choose_subtitles(track < 0 || item_.subtitles[static_cast<size_t>(track)].label == name ? track : usual_subtitles());
-      });
+        wanted_ = track < 0 ? "" : item_.subtitles[static_cast<size_t>(track)].label;
+        if (track != track_) choose_subtitles(track);
+      };
+      out.open = std::make_unique<SubtitlePanel>(SubtitlePanel::Subject{
+          [this]() -> const std::vector<data::SubtitleTrack>& { return item_.subtitles; }, [this] { return track_; }, choose, [this] { return item_.hdr; }, look_});
+      panel_ = true;
       break;
     }
     case Btn::Back10:
@@ -490,6 +545,7 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
         seek_to(std::clamp<int64_t>(shown_ms() + (b == Btn::Forward10 ? kSkipMs : -kSkipMs), 0, std::max<int64_t>(0, length - 2000)));
       break;
     case Btn::Play: toggle_play(); break;
+    case Btn::Stats: stats_ = !stats_; break;
     case Btn::Upscale:
       if (up_ == Up::Off) ask_upscaled();
       else leave_upscaled("");
@@ -525,12 +581,13 @@ app::Outcome PlayerScreen::input(ui::Ctx& c, const platform::Input& in) {
       if (in.pointer_click) toggle_play();
       return out;
     }
-    for (size_t i = 0; i < buttons().size(); ++i)
-      if (buttons()[i].box.contains(in.px, in.py)) {
+    const auto all = buttons();
+    for (size_t i = 0; i < all.size(); ++i)
+      if (all[i].box.contains(in.px, in.py)) {
         on_bar_ = false;
         focus_ = i;
         shown_at_ = c.now_ms;
-        if (in.pointer_click) return press(buttons()[i].id, c);
+        if (in.pointer_click) return press(all[i].id, c);
         return out;
       }
     if (bar.contains(in.px, in.py)) {
@@ -576,8 +633,7 @@ app::Outcome PlayerScreen::input(ui::Ctx& c, const platform::Input& in) {
         on_bar_ = in.action == Action::Up;
       } else {
         on_bar_ = pending_ >= 0;  // in the middle of a move, on the bar
-        for (size_t i = 0; i < buttons().size(); ++i)
-          if (buttons()[i].id == Btn::Play) focus_ = i;
+        select(Btn::Play);
         show(c);
       }
       break;

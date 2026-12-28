@@ -28,6 +28,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
+  Each says its `source`: `file` beside the video, `video` inside it, `internet` when Plex downloaded it.
+- How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
+  `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
+- The player's small print is `lib/stats.js` (what Plex knows of the file) and what the TV's player says (`PlayerScreen::stats`).
 - Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
   (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
   so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.

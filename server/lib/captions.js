@@ -7,6 +7,7 @@ import { streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {{ s: number, e: number, t?: string, n?: number }} Cue ms, ms, and its text, or its picture's number */
+/** Where one comes from: a file the owner put beside the video, a track inside it, or a site. @typedef {'file' | 'video' | 'internet'} Source */
 /** @typedef {{ cues: () => Cue[], done: () => boolean, picture: (n: number) => Promise<Buffer | null> }} Captions done: false while more are still being read */
 
 const TEXT = new Set(['srt', 'subrip', 'ass', 'ssa']);
@@ -30,27 +31,32 @@ function describe(s) {
   const said = `${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`;
   const language = String(s.language ?? 'Unknown');
   const kind = s.forced || /forced/i.test(said) ? 'only foreign speech' : s.hearingImpaired || /\bSDH\b|\bCC\b/.test(said) ? 'for hard of hearing' : /comment/i.test(said) ? 'commentary' : '';
-  return { language, kind, picture: s.codec === 'pgs' };
+  return { language, kind, picture: s.codec === 'pgs', source: sourceOf(s) };
 }
 
+/** Plex names the site for one it downloaded itself. @param {Json} s @returns {Source} */
+const sourceOf = (s) => (!s.key ? 'video' : s.providerTitle || s.sourceKey ? 'internet' : 'file');
+
 /**
- * Those the TV can show, Arabic first, then English, then the others by name; of one language the full ones first.
- * @param {Json} media @returns {{ id: string, label: string, preferred: boolean }[]} preferred: worth turning on by itself
+ * Those the TV can show, Arabic first, then English, then the others by name; of one language the full ones first,
+ * and of those the text before pictures and the owner's own files before the rest.
+ * @param {Json} media @returns {{ id: string, label: string, preferred: boolean, source: Source, picture: boolean }[]} preferred: worth turning on by itself
  */
 export function captionsOf(media) {
   const rank = (/** @type {string} */ language) => (language === 'Arabic' ? 0 : language === 'English' ? 1 : 2);
   const kinds = ['', 'for hard of hearing', 'commentary', 'only foreign speech'];
+  const sources = ['file', 'video', 'internet'];
   const all = streams(media, 3)
     .filter((s) => usable(s, media))
     .map((s) => ({ id: String(s.id), ...describe(s) }))
-    .sort((a, b) => rank(a.language) - rank(b.language) || a.language.localeCompare(b.language) || kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || Number(a.picture) - Number(b.picture));
+    .sort((a, b) => rank(a.language) - rank(b.language) || a.language.localeCompare(b.language) || kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || Number(a.picture) - Number(b.picture) || sources.indexOf(a.source) - sources.indexOf(b.source));
   /** @type {Map<string, number>} */
   const times = new Map();
-  return all.map(({ id, language, kind }) => {
+  return all.map(({ id, language, kind, source, picture }) => {
     const name = kind ? `${language}, ${kind}` : language;
     const nth = (times.get(name) ?? 0) + 1;
     times.set(name, nth);
-    return { id, label: nth > 1 ? `${name} ${nth}` : name, preferred: rank(language) < 2 && (kind === '' || kind === 'for hard of hearing') };
+    return { id, label: nth > 1 ? `${name} ${nth}` : name, preferred: rank(language) < 2 && (kind === '' || kind === 'for hard of hearing'), source, picture };
   });
 }
 

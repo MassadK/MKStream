@@ -8,6 +8,7 @@ import { createApp } from '../app.js';
 import { captionsOf } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
 import { plainMp4 } from '../lib/mp4.js';
+import { bitrateText, statsOf } from '../lib/stats.js';
 import { pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
 import { visionSwitch } from '../lib/switches.js';
@@ -267,4 +268,38 @@ test('several of one language are told apart, and only full ones turn on by them
 test('an ASS file beside a video is read too', () => {
   const text = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:02.50,0:00:04.00,Default,,0,0,0,,{\\i1}One, two{\\i0}\\Nthree\nDialogue: 0,0:00:01.00,0:00:02.00,Sign,,0,0,0,,{\\p1}m 0 0 l 1 1{\\p0}\n';
   assert.deepEqual(parseCues(text), [{ s: 2500, e: 4000, t: 'One, two\nthree' }]);
+});
+
+test('where subtitles come from: the owner\'s own files first, then the video\'s, then a site\'s', async () => {
+  const one = (/** @type {object} */ more) => ({ streamType: 3, codec: 'srt', language: 'Arabic', ...more });
+  const media = { container: 'mkv', Part: [{ Stream: [one({ id: 1, key: '/a', providerTitle: 'OpenSubtitles' }), one({ id: 2, index: 4, codec: 'pgs' }), one({ id: 3, index: 3 }), one({ id: 4, key: '/b' }), one({ id: 5, key: '/c', language: 'English' })] }] };
+  assert.deepEqual(captionsOf(media).map((s) => [s.id, s.source, s.picture]), [['4', 'file', false], ['3', 'video', false], ['1', 'internet', false], ['2', 'video', true], ['5', 'file', false]]);
+  const { subtitles, hdr } = await get('/api/movies/101/play');
+  assert.deepEqual(subtitles.map((/** @type {any} */ s) => [s.label, s.source]), [['Arabic', 'file'], ['Arabic 2', 'internet'], ['English', 'file']]);
+  assert.equal(hdr, true);
+  assert.equal((await get('/api/movies/102/play')).hdr, false);
+});
+
+test('the look of subtitles is kept, and nonsense is left out', async () => {
+  const usual = { color: '#ffffff', own: '', brightness: 100, hdrBrightness: 60, font: 'clean' };
+  assert.deepEqual(await get('/api/subtitle-look'), usual);
+  await post('/api/subtitle-look', { color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic' });
+  const look = { ...usual, color: '#ffd84a', own: '#12ab9f', hdrBrightness: 45, font: 'classic' };
+  assert.deepEqual(await get('/api/subtitle-look'), look);
+  await post('/api/subtitle-look', { brightness: 5 });
+  assert.deepEqual(await get('/api/subtitle-look'), look);
+});
+
+test('the small print of a video', () => {
+  assert.deepEqual([bitrateText(58_214), bitrateText(640), bitrateText(undefined)], ['58.2 Mbps', '640 kbps', '']);
+  const media = { videoResolution: '4k', videoCodec: 'hevc', width: 3840, height: 1600, container: 'mkv', bitrate: 58_214, Part: [{ size: 60e9, Stream: [{ streamType: 1, colorTrc: 'smpte2084', bitDepth: 10, frameRate: 23.976 }] }] };
+  assert.deepEqual(statsOf(media, { codec: 'truehd', channels: 8, language: 'English' }, true), [
+    ['Resolution', '3840 x 1600, 4K'], ['Picture', 'HEVC, 10 bit, 23.976 fps, HDR10'], ['Bitrate', '58.2 Mbps'], ['Sound', 'English TrueHD 7.1'],
+    ['Playing', 'Sound converted by Plex, picture as it is'], ['File', 'MKV, 60 GB'],
+  ]);
+  // With its Dolby Vision hidden, the TV gets what is under it.
+  const vision = { Part: [{ Stream: [{ streamType: 1, DOVIPresent: true, colorTrc: 'smpte2084' }] }] };
+  assert.deepEqual([false, true].map((hidden) => statsOf(vision, undefined, false, hidden)[0]), [['Picture', 'Dolby Vision'], ['Picture', 'HDR10']]);
+  // A file Plex hasn't looked into.
+  assert.deepEqual(statsOf({}, undefined, false), [['Playing', 'The file as it is']]);
 });

@@ -3,8 +3,11 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "data/images.h"
+#include "data/subtitle_look.h"
 #include "gfx/icons.h"
 #include "gfx/renderer.h"
 #include "gfx/text.h"
@@ -41,8 +44,9 @@ Rect switch_button(Ctx& c, float x, float y, std::string_view label, bool set, b
 // A round button over the video: an icon, or a short text when there is no such icon ("−10").
 void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view text, bool on);
 
-// A dark panel filling the right side, w wide, over whatever is there. Returns where its content starts (x).
-float side_panel(Ctx& c, float w, std::string_view title);
+// A dark panel filling the right side, w wide, over whatever is there. Returns where its content starts (x). dim: what
+// it stands over gets darker.
+float side_panel(Ctx& c, float w, std::string_view title, bool dim = true);
 
 // A line in a panel: a tick when chosen, the name, a word at the right. `on` = selected.
 void panel_row(Ctx& c, const Rect& r, std::string_view name, std::string_view note, bool chosen, bool on);
@@ -59,11 +63,22 @@ void heading(Ctx& c, float x, float y, std::string_view title, std::string_view 
 // "21:47", its right edge at x.
 void clock(Ctx& c, float right, float y, float size);
 
-// Subtitles that are a picture, in the same place.
-void subtitle_picture(Ctx& c, const gfx::Texture& t, float bottom);
+// Where subtitles stand: around `middle`, at most `width` wide, the last line's bottom at `bottom`.
+struct SubtitlePlace {
+  float bottom, middle = theme::kScreenW / 2, width = 1400;
+};
 
-// Subtitles centred on the screen, the last line's bottom at `bottom`. Dark outline, readable over any picture.
-void subtitle(Ctx& c, std::string_view text, float bottom);
+// Subtitles that are a picture, times `tint`.
+void subtitle_picture(Ctx& c, const gfx::Texture& t, const SubtitlePlace& at, theme::Color tint);
+
+// Subtitles as text. Dark outline, readable over any picture.
+void subtitle(Ctx& c, std::string_view text, const SubtitlePlace& at, data::SubtitleFont font, theme::Color ink);
+
+// A few letters in a subtitle font, small, their middle at cx.
+void subtitle_sample(Ctx& c, data::SubtitleFont font, theme::Color ink, float cx, float y);
+
+// Names and values in very small print, their box's bottom right corner at (right, bottom).
+void small_print(Ctx& c, const std::vector<std::pair<std::string, std::string>>& rows, float right, float bottom);
 
 // A short message at the top centre, fading over its last 300 ms.
 class Toast {
