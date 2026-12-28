@@ -20,6 +20,9 @@ Needs Git, Node.js 22 or newer, and a rooted TV that lets this PC in over SSH.
 `start.cmd` starts it again later. The first time, the TV shows a code to type at plex.tv/link, then asks which
 libraries to show. The Plex sign-in stays on the PC, in `data`, and the TV never gets it.
 
+For subtitles from the internet, open `http://localhost:48190/subtitles` on the PC and paste a free key for SubDL, OpenSubtitles
+or both. The page says where to get them, and the keys stay on the PC.
+
 Anime can be enlarged to 4K while it plays (the button with two arrows in the player). The PC's graphics card does that, and
 needs a "full" build of ffmpeg: `winget install Gyan.FFmpeg`.
 

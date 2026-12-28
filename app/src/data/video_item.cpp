@@ -51,7 +51,7 @@ SubtitleFinds read_subtitle_finds(std::string_view text) {
   SubtitleFinds f;
   f.note = doc.root()["note"].str();
   const auto found = doc.root()["found"];
-  for (size_t i = 0; i < found.size(); ++i) f.list.push_back({found.at(i)["id"].str(), found.at(i)["label"].str(), found.at(i)["release"].str(), found.at(i)["sure"].boolean()});
+  for (size_t i = 0; i < found.size(); ++i) f.list.push_back({found.at(i)["id"].str(), found.at(i)["label"].str(), found.at(i)["site"].str(), found.at(i)["release"].str(), found.at(i)["sure"].boolean()});
   return f;
 }
 

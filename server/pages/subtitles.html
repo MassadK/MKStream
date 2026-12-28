@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>MKStream subtitles</title>
+<style>
+  :root { color-scheme: dark; font: 17px/1.5 system-ui, sans-serif; background: #101314; color: #fff; }
+  body { max-width: 34rem; margin: 0 auto; padding: 1.5rem 1.1rem 3rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 .3rem; }
+  h2 { font-size: 1.2rem; margin: 0; }
+  p { margin: .3rem 0; color: #b6bfc3; }
+  a { color: #b9a6ff; }
+  form { background: #1a1f21; border-radius: 16px; padding: 1.1rem; margin-top: 1.2rem; }
+  label { display: block; margin-top: .9rem; font-weight: 600; }
+  input { box-sizing: border-box; width: 100%; margin-top: .3rem; padding: .7rem .8rem; font: inherit; color: #fff; background: #0c0f10; border: 1px solid #47535a; border-radius: 10px; }
+  button { font: inherit; font-weight: 600; margin-top: 1.1rem; padding: .7rem 1.4rem; border: 0; border-radius: 10px; background: #fff; color: #101314; cursor: pointer; }
+  button.plain { background: none; color: #b6bfc3; text-decoration: underline; padding-inline: .8rem; }
+  button:disabled { opacity: .5; }
+  :focus-visible { outline: 3px solid #b9a6ff; outline-offset: 2px; }
+  .state { font-weight: 600; color: #ffd84a; }
+  .state.on { color: #7fe0a0; }
+  .said:not(:empty) { margin-top: .9rem; padding: .7rem .9rem; border-radius: 10px; background: #ffd84a; color: #101314; }
+  .said.good:not(:empty) { background: #7fe0a0; }
+</style>
+<h1>Subtitles from the internet</h1>
+<p>One site is enough. With both, their subtitles stand in one list. The keys stay on this PC, and this page never shows them again.</p>
+
+<form data-site="subdl">
+  <h2>SubDL</h2>
+  <p class="state"></p>
+  <p>Get the key: <a href="https://subdl.com/panel/api" target="_blank" rel="noreferrer">subdl.com/panel/api</a></p>
+  <label>Key<input name="key" type="password" autocomplete="off" spellcheck="false" required></label>
+  <button>Save</button><button type="button" class="plain" hidden>Remove</button>
+  <p class="said" role="status"></p>
+</form>
+
+<form data-site="openSubtitles">
+  <h2>OpenSubtitles</h2>
+  <p class="state"></p>
+  <p>Get the key: <a href="https://www.opensubtitles.com" target="_blank" rel="noreferrer">opensubtitles.com</a>, your picture, API consumers.</p>
+  <label>Key<input name="key" type="password" autocomplete="off" spellcheck="false" required></label>
+  <label>User name<input name="name" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+  <label>Password<input name="password" type="password" autocomplete="off"></label>
+  <p>The user name and password can stay empty. With them, the site allows more downloads in a day.</p>
+  <button>Save</button><button type="button" class="plain" hidden>Remove</button>
+  <p class="said" role="status"></p>
+</form>
+<p id="phone"></p>
+
+<script>
+  const forms = [...document.querySelectorAll('form')];
+  function show(state) {
+    for (const form of forms) {
+      const on = state[form.dataset.site];
+      const words = form.querySelector('.state');
+      words.textContent = !on ? 'Not set up' : form.dataset.site === 'openSubtitles' && !state.signedIn ? 'Set up, without a sign-in' : 'Set up';
+      words.classList.toggle('on', on);
+      form.querySelector('.plain').hidden = !on;
+    }
+  }
+  async function send(form, said, done) {
+    const words = form.querySelector('.said');
+    const buttons = form.querySelectorAll('button');
+    words.textContent = '';
+    for (const b of buttons) b.disabled = true;
+    try {
+      const res = await fetch('/api/subtitle-sites', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ site: form.dataset.site, ...said }) });
+      const answer = await res.json();
+      if (!res.ok) throw new Error(answer.error);
+      form.reset();
+      show(answer);
+      words.className = 'said good';
+      words.textContent = done;
+    } catch (e) {
+      words.className = 'said';
+      words.textContent = e instanceof TypeError ? "MKStream on the PC isn't answering." : e.message;
+    }
+    for (const b of buttons) b.disabled = false;
+  }
+  for (const form of forms) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      send(form, Object.fromEntries(new FormData(form)), 'The site took it. Search again on the TV.');
+    });
+    form.querySelector('.plain').addEventListener('click', () => send(form, { key: '' }, 'Removed.'));
+  }
+  fetch('/api/subtitle-sites').then((r) => r.json()).then((state) => {
+    show(state);
+    if (state.addresses.length && /^(localhost|127\.)/.test(location.hostname)) document.querySelector('#phone').textContent = `On a phone at home: ${state.addresses.map((a) => `${a}/subtitles`).join(' or ')}`;
+  });
+</script>
+</html>

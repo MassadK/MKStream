@@ -9,6 +9,7 @@ import { createMovie } from './movie.js';
 import { createMovies } from './movies.js';
 import { createPictures } from './pictures.js';
 import { createRatings } from './ratings.js';
+import { createSavedSubtitles } from './saved-subtitles.js';
 import { createShow } from './show.js';
 import { createShows } from './shows.js';
 import { createStreams } from './stream.js';
@@ -18,17 +19,18 @@ import { createSwitches } from './switches.js';
 /** @typedef {ReturnType<typeof createLibrary>} Library */
 
 /**
- * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision }} options
+ * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, sites: import('./subtitle-sites.js').SubtitleSites }} options
  *   id: '' for the server on this PC; dir: where its choices are kept
  */
-export function createLibrary({ plex, id, dir, pictures, upscale, vision }) {
+export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites }) {
   const libraries = createLibraries({ plex, file: join(dir, 'libraries.json') });
   const ratings = createRatings({ plex, file: join(dir, 'ratings.json') });
   const anime = createAnime(join(dir, 'anime.json'));
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
-  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale, vision };
+  const saved = createSavedSubtitles(join(dir, 'subtitles'));
+  const tools = { streams, captions: createCaptions({ plex }), saved, search: createSubtitleSearch({ plex, sites, saved }), upscale, vision };
   const switches = createSwitches(join(dir, 'switches.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });
