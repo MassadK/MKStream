@@ -1,5 +1,5 @@
 // What marks the picture of an MP4 file as Dolby Vision, and how to hide it.
-import { open } from 'node:fs/promises';
+import { openFile } from './matroska.js';
 
 const INTO = new Set(['moov', 'trak', 'mdia', 'minf', 'stbl']);
 const MARKS = new Set(['dvcC', 'dvvC', 'dvwC', 'hvcE']);
@@ -23,10 +23,10 @@ function* boxes(b, from = 0, to = b.length) {
 
 /**
  * What to change so a player finds only the HDR10 picture. Nothing moves: the marks become free space.
- * @param {string} file @returns {Promise<import('./matroska.js').Patch[]>}
+ * @param {import('./matroska.js').File} file @returns {Promise<import('./matroska.js').Patch[]>}
  */
 export async function plainMp4(file) {
-  const handle = await open(file, 'r');
+  const handle = await openFile(file);
   try {
     const { size: end } = await handle.stat();
     /** @param {number} at @param {number} length */

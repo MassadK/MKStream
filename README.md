@@ -6,6 +6,7 @@ a PC beside it. Everything stays on the home network.
 **This version has movies, TV shows and anime:** choosing which Plex libraries show, rows of what was added and what you
 were watching, the full lists with filters, a page for each movie and show, seasons and episodes, playing from where you
 stopped, skipping an intro, going on to the next episode, and correcting a wrong match. What you watch is kept in Plex.
+With more than one Plex server in the account, the menu switches between them; each keeps its own libraries and choices.
 Search and a home screen are not built yet. Nor is conversion: the TV has to be able to play the file as it is.
 
 ## On the PC (Windows)

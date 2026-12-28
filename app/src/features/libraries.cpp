@@ -41,7 +41,11 @@ void LibrariesScreen::update(ui::Ctx& c) {
 
 void LibrariesScreen::draw(ui::Ctx& c) {
   c.text.draw(c.r, {Font::SemiBold, 64, kWhite}, kContentX - 3, 66, first_ ? "What should MKStream show?" : "Libraries");
-  c.text.draw(c.r, {Font::Regular, 26, kSoft, 39}, kContentX, 172, "Only the Plex libraries you switch on ever appear in MKStream. Mark the anime ones too.");
+  const std::string server = data::chosen_name(svc_.plex_servers);
+  c.text.draw(c.r, {Font::Regular, 26, kSoft, 39}, kContentX, 172,
+              server.empty() ? "Only the Plex libraries you switch on ever appear in MKStream. Mark the anime ones too."
+                             : "These are on " + server + ". Only those you switch on ever appear in MKStream. Mark the anime ones too.",
+              kContentW);
   if (!problem_.empty() || !loaded_) {
     c.text.draw(c.r, {Font::Regular, 27, kMuted}, kContentX, 300, loaded_ ? problem_ + " Press OK to try again." : "Asking Plex…");
     return;
@@ -90,6 +94,10 @@ app::Outcome LibrariesScreen::input(ui::Ctx&, const platform::Input& in) {
   if (in.action == Action::Back) {
     if (first_) out.leave = true;
     else out.close = true;
+    return out;
+  }
+  if (menu() && in.action == Action::Left && column_ == 0) {
+    out.menu = !in.repeat;
     return out;
   }
   if (!problem_.empty()) {

@@ -15,6 +15,7 @@
 
 #include "app/log.h"
 #include "app/menu.h"
+#include "app/request.h"
 #include "app/screen.h"
 #include "app/sections.h"
 #include "app/server.h"
@@ -137,6 +138,7 @@ int run() {
   std::unique_ptr<data::Reporter> reporter;
   Services svc;
   std::vector<std::unique_ptr<Screen>> stack;  // after svc: the screens go first
+  data::Alive alive;
   Menu menu;
   ui::Toast toast;
   ui::CursorRule cursor;
@@ -146,11 +148,28 @@ int run() {
 
   bool running = true;
 
+  const auto ask_plex_servers = [&] {
+    request<std::vector<data::PlexServer>>(svc, alive, {"/api/servers", "", true}, data::read_plex_servers, [&svc](std::vector<data::PlexServer> all, const std::string& problem) {
+      if (problem.empty()) svc.plex_servers = std::move(all);
+    });
+  };
   const auto go_to = [&](Section s) {
     menu.set_current(s);
     menu.close();
     stack.clear();  // before the new one: a player must let go of the TV's video first
     stack.push_back(make_section(svc, s));
+    ask_plex_servers();
+  };
+  const auto go_to_server = [&](const data::PlexServer& server) {
+    for (auto& s : svc.plex_servers) s.chosen = s.id == server.id;
+    menu.close();
+    stack.clear();
+    stack.push_back(make_opening(svc, server, menu.current()));
+    ask_plex_servers();
+  };
+  const auto open_menu = [&](bool leaving) {
+    menu.open(leaving);
+    ask_plex_servers();
   };
   // What a screen asked for. The top one closes before anything opens in its place.
   const auto follow = [&](Outcome out, float now, float note_ms) {
@@ -162,7 +181,7 @@ int run() {
       else if (!out.open) stack.back()->back_on_top();
     }
     if (out.open) stack.push_back(std::move(out.open));
-    if ((out.menu || out.leave) && !stack.empty() && stack.back()->menu()) menu.open(out.leave);
+    if ((out.menu || out.leave) && !stack.empty() && stack.back()->menu()) open_menu(out.leave);
     else if (out.leave) running = false;
   };
 
@@ -223,11 +242,12 @@ int run() {
         if (in.action == Action::Back) running = false;
         continue;
       }
-      if (stack.back()->menu() && !menu.is_open() && in.pointer_moved && Menu::over_icons(in.px)) menu.open(false);
+      if (stack.back()->menu() && !menu.is_open() && in.pointer_moved && Menu::over_icons(in.px)) open_menu(false);
       if (menu.is_open()) {
-        const auto answer = menu.input(in);
+        const auto answer = menu.input(in, svc.plex_servers);
         if (answer.quit) running = false;
         if (answer.go) go_to(*answer.go);
+        if (answer.server) go_to_server(*answer.server);
         continue;
       }
       follow(stack.back()->input(ctx, in), now, 5000);
@@ -246,7 +266,7 @@ int run() {
     if (stack.empty()) draw_waiting(ctx, status);
     for (size_t i = base; i < stack.size(); ++i) {
       stack[i]->draw(ctx);
-      if (i == base && stack[i]->menu()) menu.draw(ctx);
+      if (i == base && stack[i]->menu()) menu.draw(ctx, svc.plex_servers);
     }
     toast.draw(ctx);
     if (images) images->pump(4.f);

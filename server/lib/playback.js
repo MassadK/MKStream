@@ -74,7 +74,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
   /** @param {Json} media */
   function hideDolbyVision(media) {
     const file = String(media.Part[0].file ?? '');
-    const patches = hidden.get(file) ?? (media.container === 'mkv' ? openMatroska(file).then((m) => m.noDolbyVision) : plainMp4(file));
+    const own = plex.file(media.Part[0]);
+    const patches = hidden.get(file) ?? (media.container === 'mkv' ? openMatroska(own).then((m) => m.noDolbyVision) : plainMp4(own));
     hidden.delete(file);
     hidden.set(file, patches);
     if (hidden.size > 20) hidden.delete(/** @type {string} */ (hidden.keys().next().value));
@@ -95,6 +96,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     const { media, sound } = await chosen(id, item);
     const file = media?.Part?.[0]?.file;
     if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
+    if (!(await plex.here(media.Part[0]))) throw problem("This video isn't on this PC, so it can't be upscaled.", 409);
     const [picture] = streams(media, 1);
     if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
@@ -197,7 +199,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: '',
-        upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
+        upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',

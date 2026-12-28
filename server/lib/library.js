@@ -1,0 +1,57 @@
+// Everything MKStream does with one Plex server: its libraries, titles, playing and pictures. What the owner chose there is
+// kept in a folder of its own, because two servers number their titles alike.
+import { join } from 'node:path';
+import { createAnime } from './anime.js';
+import { createCaptions } from './captions.js';
+import { createLibraries } from './libraries.js';
+import { createMatching } from './matching.js';
+import { createMovie } from './movie.js';
+import { createMovies } from './movies.js';
+import { createPictures } from './pictures.js';
+import { createRatings } from './ratings.js';
+import { createShow } from './show.js';
+import { createShows } from './shows.js';
+import { createStreams } from './stream.js';
+import { createSubtitleSearch } from './subtitle-search.js';
+import { createSwitches } from './switches.js';
+
+/** @typedef {ReturnType<typeof createLibrary>} Library */
+
+/**
+ * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale }} options
+ *   id: '' for the server on this PC; dir: where its choices are kept
+ */
+export function createLibrary({ plex, id, dir, pictures, upscale }) {
+  const libraries = createLibraries({ plex, file: join(dir, 'libraries.json') });
+  const ratings = createRatings({ plex, file: join(dir, 'ratings.json') });
+  const anime = createAnime(join(dir, 'anime.json'));
+  const movies = createMovies({ plex, libraries, ratings, anime });
+  const matching = createMatching({ plex });
+  const streams = createStreams({ plex });
+  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale };
+  const switches = createSwitches(join(dir, 'switches.json'));
+  const movie = createMovie({ plex, movies, matching, tools, switches });
+  const shows = createShows({ plex, libraries, movies, ratings, anime });
+  const show = createShow({ plex, shows, matching, tools, switches });
+  return {
+    libraries,
+    anime,
+    movies,
+    matching,
+    streams,
+    switches,
+    movie,
+    shows,
+    show,
+    picture: createPictures({ plex, dir: pictures, of: id }),
+
+    /** Movies and episodes are played alike. @param {string | undefined} kind */
+    videosOf: (kind) => (/^episode/.test(kind ?? '') ? show.videos : movie),
+
+    /** Another server is chosen: what was still playing here is over. */
+    leave() {
+      streams.stop();
+      upscale.stop();
+    },
+  };
+}

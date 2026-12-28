@@ -1,16 +1,25 @@
-// The line to the Plex server on this PC, and signing in to it (a code typed at plex.tv/link). Only this file knows the
-// sign-in; the TV never gets it.
+// The line to a Plex server: the one on this PC, or another one of the same Plex account. And signing in (a code typed at
+// plex.tv/link). The sign-in stays on this PC; the TV never gets it.
 import { randomUUID } from 'node:crypto';
+import { open, stat } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { Transform } from 'node:stream';
 import { createStore } from './store.js';
 
 const PINS = 'https://plex.tv/api/v2/pins';
+const RESOURCES = 'https://plex.tv/api/v2/resources?includeHttps=1&includeRelay=1';
 const TIMEOUT_MS = 30_000;
+/** How often a video may be somewhere else. */
+const HOPS = 4;
 
 /** @typedef {Record<string, any>} Json what Plex answers */
-/** @typedef {ReturnType<typeof createPlex>} Plex */
+/** @typedef {ReturnType<typeof createLine>} Plex one server, as the rest of MKStream sees it */
+/** @typedef {ReturnType<typeof createPlex>} HomePlex the one on this PC, and the account */
+/** @typedef {{ url: string, token: string, far?: boolean }} Where far: over the internet */
+/** @typedef {{ name: string, ownFiles?: boolean, where: () => Promise<Where>, lost?: () => void, refused?: () => void }} Server
+ *    ownFiles: its files are this PC's; lost, refused: it didn't answer, or didn't take the sign-in */
+/** @typedef {{ id: string, name: string, owned: boolean, token: string, connections: { uri: string, address: string, port: number, local: boolean, relay: boolean }[] }} Listed a server as plex.tv lists it */
 
 /** @param {string} message @param {number} status */
 const problem = (message, status) => Object.assign(new Error(message), { status });
@@ -30,36 +39,20 @@ function patched(patches, at) {
   });
 }
 
-/** @param {{ file: string, version: string, fetchPlex?: typeof fetch }} options file: where the sign-in is kept */
-export function createPlex({ file, version, fetchPlex = fetch }) {
-  const store = createStore(file, { url: 'http://127.0.0.1:32400', token: '', client: '' });
-  /** The code being typed right now. @type {{ id: number, code: string, until: number } | null} */
-  let pin = null;
-
-  /** How MKStream names itself to Plex. */
-  async function identity() {
-    let { client } = await store.read();
-    if (!client) ({ client } = await store.change({ client: randomUUID() }));
-    return {
-      Accept: 'application/json',
-      'X-Plex-Client-Identifier': client,
-      'X-Plex-Product': 'MKStream',
-      'X-Plex-Version': version,
-      'X-Plex-Platform': 'webOS',
-      'X-Plex-Device': 'LG TV',
-      'X-Plex-Device-Name': 'MKStream',
-    };
-  }
-
+/**
+ * What can be asked of one server.
+ * @param {{ server: Server, identity: () => Promise<Record<string, string>>, fetchPlex: typeof fetch }} options
+ */
+function createLine({ server, identity, fetchPlex }) {
   async function headers() {
-    const { token } = await store.read();
+    const { token } = await server.where();
     if (!token) throw problem('MKStream is not signed in to Plex yet.', 409);
     return { ...(await identity()), 'X-Plex-Token': token };
   }
 
   /** @param {string} path @param {Record<string, string | number>} params */
   async function address(path, params) {
-    const url = new URL((await store.read()).url.replace(/\/+$/, '') + path);
+    const url = new URL((await server.where()).url.replace(/\/+$/, '') + path);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, String(v));
     return url;
   }
@@ -68,17 +61,28 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
   async function ask(method, path, params, more = {}) {
     const [url, h] = [await address(path, params), { ...(await headers()), ...more }];
     const res = await fetchPlex(url, { method, headers: h, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
-      throw problem("Plex isn't answering on the PC.", 503);
+      server.lost?.();
+      throw problem(`${server.name} isn't answering.`, 503);
     });
-    if (res.status === 401) throw problem('Plex no longer accepts the sign-in. Sign in again.', 409);
+    if (res.status === 401) {
+      server.refused?.();
+      throw problem(`${server.name} no longer accepts the sign-in. Sign in again.`, 409);
+    }
     if (res.status === 404) throw problem('Plex has no such title.', 404);
     if (!res.ok) throw problem(`Plex answered ${res.status}.`, 502);
     return res;
   }
 
-  return {
-    signedIn: async () => !!(await store.read()).token,
+  /** Whether this PC can open a video's own file: the same path, and the same file there. @param {Json | undefined} part */
+  async function here(part) {
+    if (!part?.file) return false;
+    if (server.ownFiles) return true;
+    // A network path in another server's list could send this PC anywhere.
+    if (/^[\\/]{2}/.test(String(part.file))) return false;
+    return (await stat(String(part.file)).catch(() => null))?.size === Number(part.size);
+  }
 
+  return {
     /** What Plex answers, without its wrapping. @param {string} path @param {Record<string, string | number>} [params] @returns {Promise<Json>} */
     get: async (path, params = {}) => (await (await ask('GET', path, params)).json()).MediaContainer ?? {},
 
@@ -121,12 +125,98 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
           const begins = Number(/^bytes (\d+)-/.exec(out['content-range'] ?? '')?.[1] ?? 0);
           (patches.length ? from.pipe(patched(patches, begins)) : from).pipe(res);
         });
-        up.on('error', () => (res.headersSent ? res.destroy() : res.writeHead(502).end()));
+        up.on('error', () => {
+          if (res.destroyed) return;
+          if (hops === HOPS) server.lost?.();
+          if (res.headersSent) res.destroy();
+          else res.writeHead(502).end();
+        });
         // A TV that jumps or leaves drops the connection: Plex stops sending too.
         res.once('close', () => up.destroy());
         up.end();
       };
-      go(await address(path, {}), h, 4);
+      go(await address(path, {}), h, HOPS);
+    },
+
+    here,
+
+    /** Whether it is reached over the internet. */
+    far: async () => (await server.where()).far === true,
+
+    /** Opens a video's file for reading: from the disk when it is there, else from the server, a part at a time. @param {Json} part @returns {() => Promise<import('./matroska.js').Handle>} */
+    file: (part) => async () => {
+      if (await here(part)) return open(String(part.file), 'r');
+      return {
+        stat: async () => ({ size: Number(part.size) }),
+        async read(into, offset, length, position) {
+          const res = await ask('GET', String(part.key), {}, { Accept: '*/*', Range: `bytes=${position}-${position + length - 1}` });
+          // A server that sends all of it from the start isn't read to the end.
+          if (res.status !== 206) return void (await res.body?.cancel()), { bytesRead: 0 };
+          return { bytesRead: Buffer.from(await res.arrayBuffer()).copy(into, offset, 0, length) };
+        },
+        close: async () => {},
+      };
+    },
+  };
+}
+
+/** @param {{ file: string, version: string, fetchPlex?: typeof fetch }} options file: where the sign-in is kept */
+export function createPlex({ file, version, fetchPlex = fetch }) {
+  const store = createStore(file, { url: 'http://127.0.0.1:32400', token: '', client: '' });
+  /** The code being typed right now. @type {{ id: number, code: string, until: number } | null} */
+  let pin = null;
+
+  /** How MKStream names itself to Plex. */
+  async function identity() {
+    let { client } = await store.read();
+    if (!client) ({ client } = await store.change({ client: randomUUID() }));
+    return {
+      Accept: 'application/json',
+      'X-Plex-Client-Identifier': client,
+      'X-Plex-Product': 'MKStream',
+      'X-Plex-Version': version,
+      'X-Plex-Platform': 'webOS',
+      'X-Plex-Device': 'LG TV',
+      'X-Plex-Device-Name': 'MKStream',
+    };
+  }
+
+  const home = createLine({ server: { name: 'Plex on the PC', ownFiles: true, where: store.read }, identity, fetchPlex });
+
+  return {
+    ...home,
+
+    signedIn: async () => !!(await store.read()).token,
+
+    /** The line to another server of this account. @param {Server} server */
+    line: (server) => createLine({ server, identity, fetchPlex }),
+
+    /** Who answers at an address: a server's own id, '' for nobody. It isn't told the sign-in. @param {string} url @param {number} waitMs */
+    async whoIsAt(url, waitMs) {
+      const res = await fetchPlex(`${url}/identity`, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(waitMs) }).catch(() => null);
+      return res?.ok ? String((await res.json().catch(() => null))?.MediaContainer?.machineIdentifier ?? '') : '';
+    },
+
+    /** The id of the server on this PC, '' when it doesn't answer. */
+    async homeId() {
+      return this.whoIsAt((await store.read()).url.replace(/\/+$/, ''), 5000);
+    },
+
+    /** Every server this account can use, its own and those shared with it. @returns {Promise<Listed[]>} */
+    async servers() {
+      const { token } = await store.read();
+      if (!token) return [];
+      const res = await fetchPlex(RESOURCES, { headers: { ...(await identity()), 'X-Plex-Token': token }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+      if (!res?.ok) throw problem("The PC couldn't ask plex.tv for your servers.", 502);
+      return /** @type {Json[]} */ (await res.json())
+        .filter((r) => String(r.provides).split(',').includes('server') && r.clientIdentifier && r.accessToken)
+        .map((r) => ({
+          id: String(r.clientIdentifier),
+          name: String(r.name),
+          owned: r.owned === true,
+          token: String(r.accessToken),
+          connections: (r.connections ?? []).map((/** @type {Json} */ c) => ({ uri: String(c.uri), address: String(c.address), port: Number(c.port), local: c.local === true, relay: c.relay === true })),
+        }));
     },
 
     /** The code to type at plex.tv/link: the one being waited for, or a new one. */
@@ -151,7 +241,7 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
       pin = null;
       await store.change({ token });
       try {
-        await this.get('/library/sections');
+        await home.get('/library/sections');
       } catch (e) {
         await store.change({ token: old });
         throw e;

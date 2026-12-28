@@ -58,6 +58,7 @@ add_library(mks_core STATIC
   src/data/json.cpp
   src/data/movies.cpp
   src/data/picture_size.cpp
+  src/data/plex_servers.cpp
   src/data/seek.cpp
   src/data/shows.cpp
   src/data/subtitle_look.cpp
@@ -139,6 +140,7 @@ else ()
     tests/test_json.cpp
     tests/test_movies.cpp
     tests/test_picture_size.cpp
+    tests/test_plex_servers.cpp
     tests/test_seek.cpp
     tests/test_service_menu.cpp
     tests/test_shows.cpp
