@@ -22,6 +22,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every id goes through `movies.find()` or
   `shows.find()`, so a library that wasn't chosen is never served. Plex addresses and tokens never reach
   the TV: pictures are `/pic/…`.
+- Sound: the TV has no TrueHD or DTS. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
+  passed on). The TrueHD switch is off unless turned on for that movie or show (`data/truehd.json`).
+- Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
+  (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.
@@ -48,6 +52,7 @@ Every push to `main` publishes the package to the `tv-app` release, which `updat
 - Use the TV's own SDL2 and never bundle one. It is older than the toolchain's headers: a newer SDL call ends the app at
   once. Check with `nm -D --undefined-only`. The same goes for FreeType, so HarfBuzz is used without it.
 - Only libturbojpeg is bundled. HarfBuzz and SheenBidi are built in.
+- LG's player reports error 200 for a soundtrack it can't play and goes on with another: not a failure.
 - LG's player ignores a seek made while loading, and gives a 4K decoder to one video at a time: `platform/video.cpp`.
 - The TV closes apps that use too much memory: keep textures within the budget in `app.cpp`.
 

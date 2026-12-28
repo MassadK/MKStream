@@ -1,11 +1,12 @@
 // A pretend Plex server with invented movies and shows, for the tests and for trying the app without a real one:
-//   node server/tools/pretend-plex.js [folder with p_*.jpg posters and h_*.jpg artwork]
+//   node server/tools/pretend-plex.js [folder with p_*.jpg posters and h_*.jpg artwork] [a Matroska file]
 // It answers the way Plex does, shortened lists included, and remembers every change it was asked to make.
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const STREAM = '/video/:/transcode/universal/';
 export const TOKEN = 'pretend-token';
 const DAY = 86_400;
 const SAMPLE = join(dirname(fileURLToPath(import.meta.url)), '..', 'sample');
@@ -125,6 +126,23 @@ function show(i) {
   };
 }
 
+/** A disc's file: TrueHD sound with a Dolby track beside it, and everything inside. @param {number} id @param {string} file */
+const disc = (id, file) => ({
+  container: 'mkv', audioCodec: 'truehd',
+  Part: [{
+    id, key: `/library/parts/${id}/1/file.mkv`, file, size: 60_000_000_000,
+    Stream: [
+      { id: id * 10, index: 0, streamType: 1, codec: 'hevc' },
+      { id: id * 10 + 1, index: 1, streamType: 2, codec: 'truehd', language: 'English', languageCode: 'eng', channels: 8, default: true, selected: true },
+      { id: id * 10 + 2, index: 2, streamType: 2, codec: 'ac3', language: 'English', languageCode: 'eng', channels: 6 },
+      { id: id * 10 + 3, index: 3, streamType: 3, codec: 'srt', language: 'English', languageCode: 'eng', hearingImpaired: true },
+      { id: id * 10 + 4, index: 4, streamType: 3, codec: 'ass', language: 'Arabic', languageCode: 'ara' },
+      { id: id * 10 + 5, index: 5, streamType: 3, codec: 'pgs', language: 'French', languageCode: 'fra' },
+      { id: id * 10 + 6, index: 0, streamType: 3, codec: 'eia_608', language: 'English' },
+    ],
+  }],
+});
+
 /** @param {number} i @param {number} total */
 function film(i, total) {
   const base = /** @type {(typeof FILMS)[number]} */ (FILMS[i % FILMS.length]);
@@ -175,11 +193,12 @@ function film(i, total) {
   };
 }
 
-/** @param {{ movies?: number, pictures?: string }} [options] @returns {{ server: import('node:http').Server, films: Record<string, any>[], shows: ReturnType<typeof show>[], asked: string[] }} */
-export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
+/** @param {{ movies?: number, pictures?: string, disc?: string }} [options] disc: a Matroska file, for the third movie @returns {{ server: import('node:http').Server, films: Record<string, any>[], shows: ReturnType<typeof show>[], asked: string[] }} */
+export function createPretendPlex({ movies = 18, pictures = '', disc: discFile = '' } = {}) {
   /** @type {Record<string, any>[]} */
   const films = Array.from({ length: movies }, (_, i) => film(i, movies));
   if (films[0]) Object.assign(films[0], { viewOffset: 2_400_000, lastViewedAt: 2000 });
+  if (films[2]) Object.assign(films[2].Media[0], disc(103, discFile));
   for (const i of [1, 14]) if (films[i]) Object.assign(films[i], { viewCount: 1, lastViewedAt: 1_741_000_000 });
   const shows = SHOWS.map((_, i) => show(i));
   /** Marks the first ones as seen, a minute apart. @param {number} i @param {number} many @param {number} [left] how far the next one got */
@@ -214,7 +233,7 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
     const say = (/** @type {object} */ container) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ MediaContainer: container }));
     const none = (status = 404) => void res.writeHead(status).end();
     if (req.headers['x-plex-token'] !== TOKEN) return none(401);
-    if (path.startsWith('/:/') || req.method === 'PUT') asked.push(`${req.method} ${path}?${q}`);
+    if (path.startsWith('/:/') || path.startsWith(STREAM) || req.method === 'PUT') asked.push(`${req.method} ${path}?${q}`);
 
     if (path === '/library/sections') {
       const one = (/** @type {string} */ key, /** @type {string} */ title, /** @type {string} */ type) => ({ key, title, type, agent: 'tv.plex.agents.movie', language: 'en-US', contentChangedAt: 1 });
@@ -291,6 +310,13 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       return void res.writeHead(200).end();
     }
     if (path === '/:/timeline') return void res.writeHead(200).end();
+    if (path.startsWith(STREAM)) {
+      const what = path.slice(STREAM.length);
+      // Not for a player it only knows as an LG TV.
+      if (what === 'start.m3u8' && req.headers['x-plex-client-profile-name'] !== 'generic') return none(400);
+      if (what === 'start.m3u8') return void res.writeHead(200).end(`#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1\nsession/${q.get('session')}/base/index.m3u8\n`);
+      return void res.writeHead(200, { 'Content-Type': 'video/mp2t' }).end(what.split('/').at(-1));
+    }
     if (path === '/photo/:/transcode') {
       const name = /([\w]+)(?:\.jpg)?$/.exec(q.get('url') ?? '')?.[1] ?? '';
       const bytes = (pictures && (await readFile(join(pictures, `${name}.jpg`)).catch(() => null))) || (await readFile(join(SAMPLE, 'sample.jpg')));
@@ -310,5 +336,5 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  createPretendPlex({ movies: 260, pictures: process.argv[2] }).server.listen(32499, '127.0.0.1', () => console.log('A pretend Plex is on port 32499.'));
+  createPretendPlex({ movies: 260, pictures: process.argv[2], disc: process.argv[3] }).server.listen(32499, '127.0.0.1', () => console.log('A pretend Plex is on port 32499.'));
 }

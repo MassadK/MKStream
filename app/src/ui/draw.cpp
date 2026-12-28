@@ -35,6 +35,18 @@ Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view la
   return r;
 }
 
+Rect switch_button(Ctx& c, float x, float y, std::string_view label, bool set, bool on) {
+  constexpr float kH = 66, kPad = 30, kGap = 16, kSwitchW = 74, kSwitchH = 42;
+  const gfx::TextStyle st{on ? Font::SemiBold : Font::Regular, 25, on ? kBackground : set ? kWhite : kMuted, kH};
+  const float w = c.text.measure(st, label);
+  const Rect r{x, y, kPad + w + kGap + kSwitchW + (kH - kSwitchH) / 2, kH};
+  c.r.rect(r, on ? kWhite : kButton, kH / 2);
+  if (on) focus_ring(c, r, kH / 2);
+  c.text.draw(c.r, st, x + kPad, y, label);
+  toggle(c, x + kPad + w + kGap, y + (kH - kSwitchH) / 2, set, on);
+  return r;
+}
+
 void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view text, bool on) {
   const Color ink = on ? kBackground : kWhite;
   c.r.rect(r, on ? kWhite : kOverVideo, r.w / 2);
@@ -124,6 +136,13 @@ void subtitle(Ctx& c, std::string_view text, float bottom) {
     c.text.draw(c.r, st, x, y, line);
     y += st.line_height;
   }
+}
+
+void subtitle_picture(Ctx& c, const gfx::Texture& t, float bottom) {
+  // Made for a screen of this size; a larger one is brought back to it.
+  const float k = std::min(1.f, 1700.f / static_cast<float>(std::max(1, t.w)));
+  const float w = std::round(static_cast<float>(t.w) * k), h = std::round(static_cast<float>(t.h) * k);
+  c.r.image({std::round((kScreenW - w) / 2), std::round(bottom - h), w, h}, t, gfx::cover_uv(t.w, t.h, w, h), 0, kWhite);
 }
 
 void Toast::draw(Ctx& c) {

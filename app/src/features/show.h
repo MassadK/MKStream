@@ -30,12 +30,13 @@ class ShowScreen : public app::Screen {
  private:
   // From top to bottom. Cast and extras are on the second view.
   enum Part { kButtons, kSeasons, kEpisodes, kCast, kExtras, kParts };
-  enum class Btn { Play, Restart, Trailer, Info };
+  enum class Btn { Play, Restart, TrueHd, Trailer, Info };
   struct Button {
     Btn id;
     ui::Rect box;
   };
   bool has(Part p) const;
+  const char* hint(Btn b) const;  // what a button does, beside the row when its label can't say it
   float part_y(Part p) const;  // where its row starts, scrolled
   ui::Strip& strip(Part p) { return p == kEpisodes ? episodes_ : p == kCast ? cast_ : extras_; }
   void go_to(Part p);

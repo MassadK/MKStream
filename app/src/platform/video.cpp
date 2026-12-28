@@ -29,6 +29,10 @@ uint64_t ticks_ms() {
 // How long a start waits for the last video's unload to be answered, and how long after the answer (the decoder is
 // given back a little after LG's player answers).
 [[maybe_unused]] constexpr uint64_t kUnloadWaitMs = 3000, kUnloadSettleMs = 300;
+// LG's word for a soundtrack it has no decoder for. It then goes on with another one, so the video hasn't failed.
+constexpr int64_t kSoundNotSupported = 200;
+// Unless nothing plays this long after it.
+constexpr uint64_t kDoubtMs = 20'000;
 }  // namespace
 
 #ifdef MKS_WEBOS
@@ -148,13 +152,15 @@ void Video::on_message(const char* kind, const std::string& text) {
     clock_at(static_cast<int64_t>(v * time_scale_));
     return;
   }
-  logx::info("video event: " + text.substr(0, 300));
+  // What the file holds is told whole: which soundtracks the TV found matters when one is silent.
+  logx::info("video event: " + text.substr(0, r["sourceInfo"].valid() ? 3000 : 300));
   int64_t seek_to = 0;
   bool mute_again = false;
   {
     std::lock_guard lock(mu_);
     if (r["playing"].valid()) {
       playing_ = true;
+      doubt_at_ = 0;
       state_ = "Playing";
       if (!buffering_) clock_run(true);
       // The start once more when it first plays: LG's player can ignore a seek made at loadCompleted.
@@ -172,9 +178,11 @@ void Video::on_message(const char* kind, const std::string& text) {
       clock_run(false);
       ended_ = true;
       state_ = "Ended";
+    } else if (r["error"]["errorCode"].integer() == kSoundNotSupported) {
+      if (!playing_) doubt_at_ = ticks_ms();
     } else if (r["error"].valid()) {
       failed_ = true;
-      state_ = "The TV's player stopped: " + text.substr(0, 160);
+      state_ = "The TV's player stopped: " + r["error"]["errorText"].str(text.substr(0, 160));
     } else if (r["loadCompleted"].valid()) {
       state_ = "Starting…";
       // Where to begin: sought once the player has the video (asked earlier, LG's player ignores it).
@@ -215,6 +223,7 @@ bool Video::start(const std::string& url, int width, int height, int64_t start_m
   time_events_ = 0;
   time_first_at_ = 0;
   clock_since_ = 0;
+  doubt_at_ = 0;
   active_ = true;
   position_ms_ = start_ms;
   started_at_ = start_ms;
@@ -398,6 +407,7 @@ void Video::stop() {
   // against every way tried after it, while Plex's stream was being asked for).
   active_ = playing_ = buffering_ = failed_ = ended_ = shown_ = false;
   clock_since_ = 0;
+  doubt_at_ = 0;
   fake_ = false;
   std::lock_guard lock(mu_);
   media_id_.clear();
@@ -444,6 +454,12 @@ void Video::pump() {
     place();
   }
   if (!(box_ == placed_) && !window_id_.empty()) place();
+  if (doubt_at_ != 0 && ticks_ms() - doubt_at_ > kDoubtMs) {
+    doubt_at_ = 0;
+    failed_ = true;
+    std::lock_guard lock(mu_);
+    state_ = "The TV can't play this video's sound.";
+  }
   if (deferred_) {
     const uint64_t now = ticks_ms();
     const bool freed = !unloading_ && now - unload_answered_at_ >= kUnloadSettleMs;

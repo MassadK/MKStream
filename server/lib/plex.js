@@ -48,9 +48,9 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
     return url;
   }
 
-  /** @param {string} method @param {string} path @param {Record<string, string | number>} params */
-  async function ask(method, path, params) {
-    const [url, h] = [await address(path, params), await headers()];
+  /** @param {string} method @param {string} path @param {Record<string, string | number>} params @param {Record<string, string>} [more] headers */
+  async function ask(method, path, params, more = {}) {
+    const [url, h] = [await address(path, params), { ...(await headers()), ...more }];
     const res = await fetchPlex(url, { method, headers: h, signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => {
       throw problem("Plex isn't answering on the PC.", 503);
     });
@@ -70,6 +70,9 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
     async send(method, path, params) {
       await (await ask(method, path, params)).arrayBuffer();
     },
+
+    /** @param {string} path @param {Record<string, string | number>} params @param {Record<string, string>} [more] headers */
+    text: async (path, params, more) => (await ask('GET', path, params, more)).text(),
 
     /** A picture's bytes. @param {string} path @param {Record<string, string | number>} params */
     async bytes(path, params) {

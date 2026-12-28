@@ -5,6 +5,8 @@ import { inflateSync } from 'node:zlib';
 
 /** @typedef {{ number: number, type: number, codec: string, prefix: Buffer, packed: boolean }} Track */
 /** @typedef {{ s: number, e: number, data: Buffer }} Packet one subtitle: from, to (0 when the file doesn't say), what it holds */
+/** @typedef {{ s: number, cluster: number, within: number }} Place a packet's time (ms), its cluster, and where it is inside that */
+/** @typedef {{ found: (p: Packet) => void, go: () => boolean }} Reading go: whether it is still wanted */
 /** @typedef {{ id: number, at: number, size: number }} Element at: where its contents begin; size: Infinity when not said */
 
 const ID = {
@@ -80,10 +82,31 @@ function track(entry) {
   return t;
 }
 
-/** @param {string} file */
+/**
+ * What a file holds. It is open only while something is read from it, so it can be renamed or deleted at any time.
+ * @param {string} file
+ */
 export async function openMatroska(file) {
-  const handle = await open(file, 'r');
-  const { size: end } = await handle.stat();
+  /** @type {Promise<import('node:fs/promises').FileHandle> | null} */
+  let opened = null;
+  let users = 0;
+  /** @template T @param {() => Promise<T>} run @returns {Promise<T>} */
+  async function using(run) {
+    users++;
+    const mine = (opened ??= open(file, 'r'));
+    try {
+      handle = await mine;
+      return await run();
+    } finally {
+      if (--users === 0) {
+        opened = null;
+        await mine.then((h) => h.close(), () => {});
+      }
+    }
+  }
+  /** @type {import('node:fs/promises').FileHandle} */
+  let handle;
+  let end = 0;
 
   /** @param {number} at @param {number} length @returns {Promise<Buffer>} shorter at the end of the file */
   async function read(at, length) {
@@ -110,7 +133,8 @@ export async function openMatroska(file) {
     return read(e.at, e.size);
   }
 
-  try {
+  return using(async () => {
+    end = (await handle.stat()).size;
     const top = await element(0);
     const segment = top && (await element(top.at + top.size));
     if (segment?.id !== ID.Segment) throw broken();
@@ -118,7 +142,7 @@ export async function openMatroska(file) {
     // The parts wanted stand before the first picture, or the list there says where they are.
     /** @type {Map<number, Element>} */
     const parts = new Map();
-    let first = 0;
+    let first = end;
     for (let at = segment.at; at < end; ) {
       const e = await element(at);
       if (!e) break;
@@ -157,24 +181,29 @@ export async function openMatroska(file) {
     /** @param {Buffer} group @param {number} time @param {Track} t */
     const grouped = (group, time, t) => packet(child(group, ID.Block) ?? Buffer.alloc(0), time, number(child(group, ID.BlockDuration) ?? Buffer.alloc(0)), t);
 
-    /** Where the index says the track's packets are. @param {Track} t */
-    async function indexed(t) {
-      const found = [];
-      for (const point of inside(await part(ID.Cues))) {
-        if (point.id !== ID.CuePoint) continue;
-        const time = number(child(point.data, ID.CueTime) ?? Buffer.alloc(0));
-        for (const { id, data } of inside(point.data)) {
-          if (id !== ID.CueTrackPositions || number(child(data, ID.CueTrack) ?? Buffer.alloc(0)) !== t.number) continue;
-          const [cluster, within] = [child(data, ID.CueClusterPosition), child(data, ID.CueRelativePosition)];
-          // Without the place inside the cluster the index doesn't help enough.
-          if (!cluster || !within) return [];
-          found.push({ time, cluster: segment.at + number(cluster), within: number(within) });
-        }
+    /** Every place in the file's index, by track; within: -1 when it only names the cluster. @type {Map<number, Place[]>} */
+    const index = new Map();
+    for (const point of inside(await part(ID.Cues))) {
+      if (point.id !== ID.CuePoint) continue;
+      const s = ms(number(child(point.data, ID.CueTime) ?? Buffer.alloc(0)));
+      for (const { id, data } of inside(point.data)) {
+        if (id !== ID.CueTrackPositions) continue;
+        const [of, cluster, within] = [child(data, ID.CueTrack), child(data, ID.CueClusterPosition), child(data, ID.CueRelativePosition)];
+        if (!of || !cluster) continue;
+        const places = index.get(number(of)) ?? [];
+        places.push({ s, cluster: segment.at + number(cluster), within: within ? number(within) : -1 });
+        index.set(number(of), places);
       }
-      return found;
     }
+    /** Where the track's packets are, empty when the index doesn't say. @param {Track} t */
+    const indexed = (t) => {
+      const places = index.get(t.number) ?? [];
+      return places.every((p) => p.within >= 0) ? places : [];
+    };
+    /** The last cluster that begins by this moment. @param {number} from ms */
+    const clusterAt = (from) => [...index.values()].flat().reduce((best, p) => (p.s <= from ? Math.max(best, p.cluster) : best), first);
 
-    /** @param {{ time: number, cluster: number, within: number }} place @param {Track} t */
+    /** @param {Place} place @param {Track} t */
     async function at(place, t) {
       const c = header(await read(place.cluster, 12), 0, place.cluster);
       if (c?.id !== ID.Cluster) throw broken();
@@ -187,19 +216,17 @@ export async function openMatroska(file) {
       const p = h.id === ID.BlockGroup ? grouped(body, 0, t) : packet(body, 0, 0, t);
       if (!p) return null;
       // The index has the time itself; the block's is counted from its cluster's.
-      const s = ms(place.time);
-      return { s, e: p.e ? s + (p.e - p.s) : 0, data: p.data };
+      return { s: place.s, e: p.e ? place.s + (p.e - p.s) : 0, data: p.data };
     }
 
-    /** Every packet of the track, from the file's start to its end. @param {Track} t */
-    async function through(t) {
-      /** @type {Packet[]} */
-      const packets = [];
+    /** Every packet of the track that begins in this part of the file. @param {Track} t @param {number} from @param {number} to @param {Reading} reading */
+    async function through(t, from, to, { found, go }) {
       let time = 0;
-      for (let pos = first; first && pos < end; ) {
+      for (let pos = from; pos < to; ) {
         const e = await element(pos);
-        if (!e) break;
+        if (!e) return;
         if (e.id === ID.Cluster) {
+          if (!go()) return;
           pos = e.at;
           continue;
         }
@@ -207,42 +234,54 @@ export async function openMatroska(file) {
         else if (e.id === ID.SimpleBlock || e.id === ID.BlockGroup) {
           // Which track it is of stands at its very start, so another one's pictures and sound are skipped.
           const inner = e.id === ID.BlockGroup ? await element(e.at) : e;
-          const which = inner && (inner.at + 8 <= near.at + near.b.length && inner.at >= near.at ? packed(near.b, inner.at - near.at, false) : packed(await read(inner.at, 8), 0, false));
-          if (which?.value === t.number || (inner && e.id === ID.BlockGroup && inner.id !== ID.Block)) {
+          const which = inner?.id === ID.Block || inner === e ? packed(await whole({ ...inner, size: Math.min(8, inner.size) }), 0, false)?.value : t.number;
+          if (which === t.number) {
             const p = e.id === ID.BlockGroup ? grouped(await whole(e), time, t) : packet(await whole(e), time, 0, t);
-            if (p) packets.push(p);
+            if (p) found(p);
           }
         }
         pos = e.at + e.size;
       }
-      return packets;
     }
+
+    /** @param {number} index a track's place among all the file's tracks */
+    const subtitles = (index) => {
+      const t = tracks[index];
+      if (t?.type !== SUBTITLES) throw broken();
+      return t;
+    };
 
     return {
       tracks,
-      close: () => handle.close(),
-      /** @param {Track} t */
-      hasIndex: async (t) => (await indexed(t)).length > 0,
 
-      /** The subtitles of one track, in order. @param {number} index its place among all the file's tracks @returns {Promise<{ codec: string, packets: Packet[] }>} */
-      async subtitles(index) {
-        const t = tracks[index];
-        if (t?.type !== SUBTITLES) throw broken();
-        const places = await indexed(t);
-        if (!places.length) return { codec: t.codec, packets: await through(t) };
-        /** @type {(Packet | null)[]} */
-        const packets = new Array(places.length).fill(null);
-        let next = 0;
-        await Promise.all(
-          Array.from({ length: AT_ONCE }, async () => {
-            for (let i = next++; i < places.length; i = next++) packets[i] = await at(/** @type {(typeof places)[number]} */ (places[i]), t);
-          }),
-        );
-        return { codec: t.codec, packets: packets.filter((p) => p !== null) };
-      },
+      /** Where each packet of a track is, empty when the file has no index of it. @param {number} index */
+      places: (index) => indexed(subtitles(index)),
+
+      /** One of them. @param {number} index @param {Place} place */
+      packet: (index, place) => using(() => at(place, subtitles(index))),
+
+      /**
+       * Finds all of a track's packets, in any order. Without an index that begins near `from` and comes to the start last.
+       * @param {number} index @param {number} from ms @param {Reading} reading
+       */
+      read: (index, from, reading) =>
+        using(async () => {
+          const t = subtitles(index);
+          const places = indexed(t);
+          if (!places.length) {
+            const middle = clusterAt(from);
+            await through(t, middle, end, reading);
+            return through(t, first, middle, reading);
+          }
+          let next = 0;
+          const one = async () => {
+            for (let i = next++; i < places.length && reading.go(); i = next++) {
+              const p = await at(/** @type {Place} */ (places[i]), t);
+              if (p) reading.found(p);
+            }
+          };
+          await Promise.all(Array.from({ length: AT_ONCE }, one));
+        }),
     };
-  } catch (e) {
-    await handle.close();
-    throw e;
-  }
+  });
 }

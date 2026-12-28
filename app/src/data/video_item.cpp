@@ -18,7 +18,7 @@ VideoItem read_video_item(std::string_view text) {
   v.duration_ms = r["durationMs"].integer();
   v.resume_ms = r["resumeMs"].integer();
   const auto subs = r["subtitles"];
-  for (size_t i = 0; i < subs.size(); ++i) v.subtitles.push_back({subs.at(i)["path"].str(), subs.at(i)["label"].str()});
+  for (size_t i = 0; i < subs.size(); ++i) v.subtitles.push_back({subs.at(i)["path"].str(), subs.at(i)["label"].str(), subs.at(i)["preferred"].boolean()});
   v.intro_from_ms = r["intro"]["fromMs"].integer();
   v.intro_to_ms = r["intro"]["toMs"].integer();
   v.credits_ms = r["creditsMs"].integer();

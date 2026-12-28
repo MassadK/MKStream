@@ -82,6 +82,12 @@ float ShowScreen::part_y(Part p) const {
   return (p == kExtras && !has(kCast) ? kView + 232 : kAt[p]) - scroll_.value();
 }
 
+const char* ShowScreen::hint(Btn b) const {
+  if (b == Btn::Info) return "Details, watched, Fix match";
+  if (b == Btn::TrueHd) return page_.true_hd ? "On: the PC converts it for the TV" : "Off: the Dolby soundtrack plays instead";
+  return "";
+}
+
 void ShowScreen::go_to(Part p) {
   part_ = p;
   scroll_.to(p >= kCast ? kView : 0);
@@ -90,7 +96,7 @@ void ShowScreen::go_to(Part p) {
 void ShowScreen::play(const std::string& path, bool from_start) {
   if (starting_) return;
   starting_ = true;
-  app::request<data::VideoItem>(svc_, alive_, {path}, data::read_video_item, [this, from_start](data::VideoItem v, const std::string& problem) {
+  app::request<data::VideoItem>(svc_, alive_, {path, "", true}, data::read_video_item, [this, from_start](data::VideoItem v, const std::string& problem) {
     starting_ = false;
     note_ = problem;
     const int64_t at = from_start ? 0 : v.resume_ms;
@@ -158,17 +164,17 @@ void ShowScreen::draw_top(ui::Ctx& c) {
   float x = kX;
   const auto add = [&](Btn id, const char* icon, const std::string& label) {
     const bool on = part_ == kButtons && button_ == buttons_.size();
-    const ui::Rect r = ui::button(c, x, kButtonsY - up, icon, label, on);
+    const ui::Rect r = id == Btn::TrueHd ? ui::switch_button(c, x, kButtonsY - up, label, page_.true_hd, on) : ui::button(c, x, kButtonsY - up, icon, label, on);
     buttons_.push_back({id, r});
     x += r.w + (on ? 24.f : 16.f);
   };
   if (!page_.next_id.empty()) add(Btn::Play, "play", page_.next_label);
   if (page_.resume) add(Btn::Restart, "", "From the start");
+  if (page_.has_true_hd) add(Btn::TrueHd, "", "TrueHD");
   if (!page_.trailer.empty()) add(Btn::Trailer, "", "Trailer");
   add(Btn::Info, "info", "");
   button_ = std::min(button_, buttons_.size() - 1);
-  if (buttons_[button_].id == Btn::Info && part_ == kButtons)
-    c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, kButtonsY - up, "Details, watched, Fix match");
+  if (part_ == kButtons) c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, kButtonsY - up, hint(buttons_[button_].id));
 
   const gfx::TextStyle quiet{Font::Regular, 24, kMuted, 36}, clear{Font::Regular, 24, kWhite, 36};
   float tx = kX;
@@ -280,6 +286,10 @@ app::Outcome ShowScreen::press_button(Btn b) {
     case Btn::Play:
     case Btn::Restart:
       if (!page_.next_id.empty()) play("/api/episodes/" + page_.next_id + "/play", b == Btn::Restart);
+      break;
+    case Btn::TrueHd:
+      page_.true_hd = !page_.true_hd;
+      app::tell(svc_, "/api/shows/" + page_.card.id + "/truehd", page_.true_hd ? "{\"on\":true}" : "{\"on\":false}");
       break;
     case Btn::Trailer: play("/api/shows/" + page_.card.id + "/play?extra=" + page_.trailer, true); break;
     case Btn::Info: return details();

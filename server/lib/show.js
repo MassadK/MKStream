@@ -52,8 +52,11 @@ function yearsText(item, episodes) {
   return last > first ? `${first} to ${last}` : String(first);
 }
 
-/** @param {{ plex: import('./plex.js').Plex, shows: import('./shows.js').Shows, matching: ReturnType<typeof import('./matching.js').createMatching> }} options */
-export function createShow({ plex, shows, matching }) {
+/**
+ * @param {{ plex: import('./plex.js').Plex, shows: import('./shows.js').Shows, matching: ReturnType<typeof import('./matching.js').createMatching>,
+ *   tools: import('./playback.js').Tools, trueHd: ReturnType<typeof import('./sound.js').createTrueHd> }} options
+ */
+export function createShow({ plex, shows, matching, tools, trueHd }) {
   const gone = 'That episode is no longer in the library.';
   const details = createDetails({ plex, gone });
   /** The episodes of the shows looked at last, in order. @type {Map<string, { at: number, episodes: Json[] }>} */
@@ -99,8 +102,12 @@ export function createShow({ plex, shows, matching }) {
 
   const videos = createPlayback({
     plex,
+    tools,
     api: '/api/episodes',
     media: '/media/episode',
+    stream: '/stream/episode',
+    // Chosen for the whole show, so it goes on with the next episode.
+    wantsTrueHd: async (id) => trueHd.wanted((await find(id)).show),
     full: async (id, again) => (await find(id), details.of(id, again)),
     listed: async (id) => (await find(id)).episode,
     watchedChanged: async (id) => {
@@ -111,6 +118,7 @@ export function createShow({ plex, shows, matching }) {
   /** A show's trailer and extras. */
   const extras = createPlayback({
     plex,
+    tools,
     api: '/api/shows',
     media: '/media/show',
     full: async (id, again) => (await shows.find(id), details.of(id, again)),
@@ -144,7 +152,8 @@ export function createShow({ plex, shows, matching }) {
       const [item, episodes] = await Promise.all([details.of(id, true), episodesOf(id, true)]);
       await recount(id, episodes);
       const [counted, single, next] = [regular(episodes), oneSeason(episodes), nextUp(episodes)];
-      const voices = t.anime && next ? await details.of(String(next.ratingKey)).then((e) => voicesText(bestMedia(e)), () => '') : '';
+      const nextFull = next ? await details.of(String(next.ratingKey)).catch(() => null) : null;
+      const voices = t.anime && nextFull ? voicesText(bestMedia(nextFull)) : '';
       /** @type {Map<string, { id: string, name: string, episodes: ReturnType<typeof describe>[] }>} */
       const seasons = new Map();
       for (const e of episodes) {
@@ -165,6 +174,7 @@ export function createShow({ plex, shows, matching }) {
         seen: counted.filter(seen).length,
         total: counted.length,
         next: next ? { id: String(next.ratingKey), label: `${next.viewOffset > 0 ? 'Resume' : seen(next) ? 'Watch again from' : 'Play'} ${said}`, resume: next.viewOffset > 0 } : null,
+        trueHd: next && nextFull ? await videos.trueHd(String(next.ratingKey), nextFull) : null,
         seasons: [...seasons.values()],
         fileName: String(bestMedia(episodes[0] ?? {})?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
       };

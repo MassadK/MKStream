@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { inflateSync } from 'node:zlib';
+import { createApp } from '../app.js';
+import { captionsOf } from '../lib/captions.js';
+import { openMatroska } from '../lib/matroska.js';
+import { pickSound } from '../lib/sound.js';
+import { parseCues } from '../lib/subtitles.js';
+import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
+
+// A Matroska file made here: a film's picture, text, styled text and picture subtitles.
+/** @param {number} n @param {number} [size] */
+const uint = (n, size = 4) => {
+  const b = Buffer.alloc(size);
+  b.writeUIntBE(n, 0, size);
+  return b;
+};
+/** @param {string} id in hex @param {...(Buffer | string)} parts */
+const el = (id, ...parts) => {
+  const body = Buffer.concat(parts.map((p) => Buffer.from(p)));
+  return Buffer.concat([Buffer.from(id, 'hex'), Buffer.from([0x10 | (body.length >>> 24)]), uint(body.length & 0xffffff, 3), body]);
+};
+/** @param {number} track @param {number} at from its cluster's time @param {Buffer | string} data */
+const block = (track, at, data) => Buffer.concat([Buffer.from([0x80 | track]), uint(at, 2), Buffer.from([0]), Buffer.from(data)]);
+/** @param {number} number @param {number} type @param {string} codec @param {...Buffer} more */
+const track = (number, type, codec, ...more) => el('ae', el('d7', uint(number, 1)), el('83', uint(type, 1)), el('86', codec), ...more);
+
+/** @param {number} kind @param {Buffer} data */
+const segment = (kind, data) => Buffer.concat([Buffer.from([kind]), uint(data.length, 2), data]);
+/** What a disc shows: one bitmap 4 wide and 2 high, or nothing. @param {boolean} fresh @param {boolean} shown @param {boolean} whole with its colours and points */
+const screen = (fresh, shown, whole) =>
+  Buffer.concat([
+    segment(0x16, Buffer.concat([uint(1920, 2), uint(1080, 2), Buffer.from([0x10, 0, 1, fresh ? 0x80 : 0, 0, 0, shown ? 1 : 0]), shown ? Buffer.from([0, 7, 0, 0, 0, 100, 0, 200]) : Buffer.alloc(0)])),
+    ...(whole
+      ? [
+          segment(0x14, Buffer.from([0, 0, 1, 235, 128, 128, 255])),
+          // Points: 4 of colour 1; then 2 clear ones and 2 of colour 1.
+          segment(0x15, Buffer.concat([uint(7, 2), Buffer.from([0, 0xc0]), uint(14, 3), uint(4, 2), uint(2, 2), Buffer.from([0, 0x84, 1, 0, 0, 0, 2, 1, 1, 0, 0])])),
+        ]
+      : []),
+    segment(0x80, Buffer.alloc(0)),
+  ]);
+
+/** @param {boolean} indexed */
+function film(indexed) {
+  const picture = Buffer.alloc(300_000, 7);
+  const clusters = [
+    [0, [el('a3', block(1, 0, picture)), el('a0', el('a1', block(4, 1000, 'Hello <i>there</i>')), el('9b', uint(1500))), el('a0', el('a1', block(5, 1200, '0,0,Default,,0,0,0,,{\\an8}مرحبا\\Nبكم')), el('9b', uint(900))), el('a0', el('a1', block(6, 1000, screen(true, true, true))))]],
+    [60_000, [el('a3', block(1, 0, picture)), el('a0', el('a1', block(6, 0, screen(false, true, false)))), el('a0', el('a1', block(4, 500, 'Second, line')), el('9b', uint(2000))), el('a0', el('a1', block(6, 3000, screen(false, false, false))))]],
+  ];
+  const tracks = el('1654ae6b', track(1, 1, 'V_MPEGH/ISO/HEVC'), track(2, 2, 'A_TRUEHD'), track(3, 2, 'A_AC3'), track(4, 17, 'S_TEXT/UTF8', el('6d80', el('6240', el('5034', el('4254', uint(3, 1)), el('4255', ''))))), track(5, 17, 'S_TEXT/ASS'), track(6, 17, 'S_HDMV/PGS'));
+  // Where the index is, at the end of the file.
+  const seek = (/** @type {number} */ to) => el('114d9b74', el('4dbb', el('53ab', Buffer.from('1c53bb6b', 'hex')), el('53ac', uint(to))));
+  const start = Buffer.concat([seek(0), el('1549a966', el('2ad7b1', uint(1_000_000))), tracks]);
+  const cues = [];
+  const bodies = [];
+  let at = start.length;
+  for (const [time, blocks] of /** @type {[number, Buffer[]][]} */ (clusters)) {
+    const stamp = el('e7', uint(time));
+    let within = stamp.length;
+    for (const b of blocks) {
+      const n = (b[0] === 0xa3 ? b[5] : b[10]) ?? 0;
+      const inside = b.readInt16BE(b[0] === 0xa3 ? 6 : 11);
+      cues.push(el('bb', el('b3', uint(time + inside)), el('b7', el('f7', uint(n & 0x7f, 1)), el('f1', uint(at)), el('f0', uint(within)))));
+      within += b.length;
+    }
+    const cluster = el('1f43b675', stamp, ...blocks);
+    bodies.push(cluster);
+    at += cluster.length;
+  }
+  if (indexed) seek(at).copy(start);
+  return Buffer.concat([el('1a45dfa3', ''), el('18538067', start, ...bodies, ...(indexed ? [el('1c53bb6b', ...cues)] : []))]);
+}
+
+let dir = '';
+let base = '';
+/** @type {ReturnType<typeof createPretendPlex>} */
+let plex;
+/** @type {import('node:http').Server} */
+let app;
+/** @param {string} path */
+const get = async (path) => (await fetch(base + path)).json();
+/** @param {string} path @param {object} body */
+const post = (path, body) => fetch(base + path, { method: 'POST', body: JSON.stringify(body) });
+/** @param {import('node:http').Server} s */
+const open = async (s) => {
+  await new Promise((resolve) => s.listen(0, '127.0.0.1', () => resolve(undefined)));
+  return `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (s.address()).port}`;
+};
+
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'mkstream-'));
+  await writeFile(join(dir, 'indexed.mkv'), film(true));
+  await writeFile(join(dir, 'plain.mkv'), film(false));
+  plex = createPretendPlex({ disc: join(dir, 'indexed.mkv') });
+  await writeFile(join(dir, 'plex.json'), JSON.stringify({ url: await open(plex.server), token: TOKEN }));
+  app = createApp({ version: '1', sampleDir: dir, dataDir: dir, pictures: join(dir, 'pictures') });
+  base = await open(app);
+  await post('/api/libraries', { shown: ['1', '2'], anime: [] });
+});
+after(async () => {
+  app.close();
+  plex.server.close();
+  await rm(dir, { recursive: true });
+});
+
+test('a Matroska file gives its subtitles with an index and without one', async () => {
+  for (const [name, indexed] of /** @type {[string, boolean][]} */ ([['indexed.mkv', true], ['plain.mkv', false]])) {
+    const m = await openMatroska(join(dir, name));
+    assert.equal(m.places(3).length, indexed ? 2 : 0);
+    /** @type {import('../lib/matroska.js').Packet[]} */
+    const found = [];
+    await m.read(3, 0, { found: (p) => found.push(p), go: () => true });
+    assert.deepEqual(found.sort((a, b) => a.s - b.s).map((p) => [p.s, p.e, p.data.toString()]), [[1000, 2500, 'Hello <i>there</i>'], [60_500, 62_500, 'Second, line']], name);
+    assert.throws(() => m.places(0));
+  }
+  await assert.rejects(openMatroska(join(dir, 'plex.json')), /can't be read/);
+});
+
+test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex converts it', async () => {
+  const sounds = [{ id: 1, codec: 'truehd', languageCode: 'eng', channels: 8, selected: true }, { id: 2, codec: 'ac3', languageCode: 'eng', channels: 2, title: 'Commentary' }, { id: 3, codec: 'ac3', languageCode: 'eng', channels: 6 }];
+  const [hd, talk, dolby] = sounds;
+  assert.deepEqual(pickSound([hd, dolby, talk].map((s) => s ?? {}), false), { sound: dolby, convert: false, trueHd: { on: false } });
+  assert.deepEqual(pickSound(sounds, true), { sound: hd, convert: true, trueHd: { on: true } });
+  // The TV would play the commentary, which comes first.
+  assert.equal(pickSound(sounds, false).convert, true);
+  // Nothing to choose: only TrueHD, or none.
+  assert.deepEqual(pickSound([hd ?? {}], false), { sound: hd, convert: true, trueHd: null });
+  assert.deepEqual(pickSound([{ codec: 'dca', languageCode: 'jpn' }, { codec: 'aac', languageCode: 'eng' }], false).convert, true);
+  assert.equal(pickSound([], false).sound, undefined);
+});
+
+test('the TrueHD switch is kept for the movie, and the converted video comes in pieces without the sign-in', async () => {
+  assert.equal((await get('/api/movies/101')).trueHd, null);
+  assert.deepEqual((await get('/api/movies/103')).trueHd, { on: false });
+  assert.equal((await get('/api/movies/103/play')).path, '/media/movie/103');
+  assert.equal((await post('/api/movies/103/truehd', { on: true })).status, 200);
+  assert.deepEqual((await get('/api/movies/103')).trueHd, { on: true });
+  const { path } = await get('/api/movies/103/play');
+  assert.equal(path, '/stream/movie/103.m3u8');
+  const list = await (await fetch(base + path)).text();
+  assert.equal(await (await fetch(base + path)).text(), list, 'asked twice at once, it is one stream');
+  assert.ok(!list.includes(TOKEN));
+  const next = new URL(/** @type {string} */ (list.split('\n').find((l) => l.startsWith('session/'))), base + path).href;
+  assert.equal(await (await fetch(new URL('00001.ts', next))).text(), '00001.ts');
+  assert.equal((await fetch(next.replace(/session\/[^/]+/, 'session/other'))).status, 404);
+  assert.ok(!plex.asked.some((a) => a.startsWith('PUT')), 'the track was already chosen in Plex');
+  // Another movie's end doesn't stop it, its own does.
+  await post('/api/movies/101/progress', { state: 'stopped', timeMs: 0 });
+  assert.equal((await fetch(new URL('00002.ts', next))).status, 200);
+  await post('/api/movies/103/progress', { state: 'stopped', timeMs: 5000 });
+  assert.equal((await fetch(new URL('00003.ts', next))).status, 404);
+  await post('/api/movies/103/truehd', { on: false });
+  assert.equal((await post('/api/movies/999/truehd', { on: true })).status, 404);
+});
+
+test('sound in DTS is converted too', async () => {
+  assert.equal((await get('/api/movies/102/play')).path, '/stream/movie/102.m3u8');
+});
+
+test('the subtitles inside a file: named, in order, as text and as pictures', async () => {
+  const { subtitles } = await get('/api/movies/103/play');
+  assert.deepEqual(subtitles.map((/** @type {any} */ s) => [s.label, s.preferred]), [['Arabic', true], ['English, for hard of hearing', true], ['French', false]]);
+  const [arabic, english, french] = await Promise.all(subtitles.map((/** @type {any} */ s) => get(`${s.path}?at=0`)));
+  assert.deepEqual(arabic, { done: true, cues: [{ s: 1200, e: 2100, t: 'مرحبا\nبكم' }] });
+  assert.deepEqual(english.cues.map((/** @type {any} */ c) => c.t), ['Hello there', 'Second, line']);
+  assert.deepEqual(french.cues, [{ s: 1000, e: 60_000, n: 0 }, { s: 60_000, e: 63_000, n: 1 }, { s: 63_000, e: 68_000, n: 2 }]);
+  // The second screen takes its picture from the first; the third is empty.
+  for (const [n, w, h] of [[0, 4, 2], [1, 4, 2], [2, 1, 1]]) {
+    const png = Buffer.from(await (await fetch(`${base}${subtitles[2].path}/${n}`)).arrayBuffer());
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [w, h], String(n));
+    if (n === 2) continue;
+    const at = png.indexOf('IDAT');
+    const rows = inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));
+    assert.deepEqual([...rows.subarray(1, 5)], [255, 255, 255, 255]);
+    assert.deepEqual([rows[17 + 1 + 3], rows[17 + 1 + 11]], [0, 255]);
+  }
+  assert.equal((await fetch(`${base}${subtitles[2].path}/9`)).status, 404);
+  assert.equal((await fetch(`${base}/api/movies/103/subtitles/1036`)).status, 404);
+});
+
+test('several of one language are told apart, and only full ones turn on by themselves', () => {
+  const one = (/** @type {object} */ more) => ({ streamType: 3, codec: 'srt', index: 3, language: 'English', ...more });
+  const media = { container: 'mkv', Part: [{ Stream: [one({ id: 1, forced: true }), one({ id: 2 }), one({ id: 3 }), one({ id: 4, language: 'German' }), one({ id: 5, codec: 'dvd_subtitle' })] }] };
+  assert.deepEqual(captionsOf(media).map((s) => [s.id, s.label, s.preferred]), [['2', 'English', true], ['3', 'English 2', true], ['1', 'English, only foreign speech', false], ['4', 'German', false]]);
+});
+
+test('an ASS file beside a video is read too', () => {
+  const text = '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:02.50,0:00:04.00,Default,,0,0,0,,{\\i1}One, two{\\i0}\\Nthree\nDialogue: 0,0:00:01.00,0:00:02.00,Sign,,0,0,0,,{\\p1}m 0 0 l 1 1{\\p0}\n';
+  assert.deepEqual(parseCues(text), [{ s: 2500, e: 4000, t: 'One, two\nthree' }]);
+});

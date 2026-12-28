@@ -92,6 +92,7 @@ add_executable(mkstream
   src/features/settings.cpp
   src/features/show.cpp
   src/features/sign_in.cpp
+  src/features/subtitle_list.cpp
   src/features/title.cpp
   src/features/title_details.cpp
   src/features/welcome.cpp
