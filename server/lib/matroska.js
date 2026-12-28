@@ -22,6 +22,8 @@ const WINDOW = 256 * 1024;
 /** Enough for a line of text and what stands around it. */
 const NEAR = 4 * 1024;
 const AT_ONCE = 8;
+/** A line that began this long before may still be on the screen. */
+const BEFORE_MS = 10_000;
 /** Larger than any subtitle, or any index. */
 const TOO_BIG = 256 * 1024 * 1024;
 
@@ -261,18 +263,21 @@ export async function openMatroska(file) {
       packet: (index, place) => using(() => at(place, subtitles(index))),
 
       /**
-       * Finds all of a track's packets, in any order. Without an index that begins near `from` and comes to the start last.
+       * Finds all of a track's packets, in any order. It begins near `from` and comes to what is before that last.
        * @param {number} index @param {number} from ms @param {Reading} reading
        */
       read: (index, from, reading) =>
         using(async () => {
           const t = subtitles(index);
-          const places = indexed(t);
+          const places = [...indexed(t)];
           if (!places.length) {
             const middle = clusterAt(from);
             await through(t, middle, end, reading);
             return through(t, first, middle, reading);
           }
+          // The lines that are wanted now come first: a slow disk takes a while for all of them.
+          const now = Math.max(0, places.findIndex((p) => p.s >= from - BEFORE_MS));
+          places.push(...places.splice(0, now));
           let next = 0;
           const one = async () => {
             for (let i = next++; i < places.length && reading.go(); i = next++) {
