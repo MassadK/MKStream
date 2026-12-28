@@ -24,5 +24,6 @@ cmake -S "$ROOT/app" -B "$OUT/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DMKS_W
   -DCMAKE_TOOLCHAIN_FILE="$TC/share/buildroot/toolchainfile.cmake" -DMKS_BUILD_VERSION="$VERSION"
 cmake --build "$OUT/build"
 "$TC/bin/arm-webos-linux-gnueabi-strip" -o "$OUT/mkstream" "$OUT/build/mkstream"
+MKS_STRIP="$TC/bin/arm-webos-linux-gnueabi-strip" "$ROOT/tools/get_node.sh" "$OUT/node"
 python3 "$ROOT/tools/pack_ipk.py" "$OUT/mkstream" "$TC/arm-webos-linux-gnueabi/sysroot" \
-  "$TC/bin/arm-webos-linux-gnueabi-readelf" "$VERSION" "$OUT/mkstream.ipk"
+  "$TC/bin/arm-webos-linux-gnueabi-readelf" "$VERSION" "$OUT/mkstream.ipk" "$OUT/node"

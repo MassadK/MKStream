@@ -104,7 +104,7 @@ void PlayerScreen::begin(int64_t at_ms) {
 }
 
 void PlayerScreen::start(int64_t at_ms) {
-  const std::string url = "http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + item_.path;
+  const std::string url = svc_.server.url(item_.path);
   svc_.video.start(url, item_.width, item_.height, at_ms, true);
 }
 
@@ -224,7 +224,7 @@ void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   up_watch_.moved(last_ms_);
   logx::info("upscale: on");
   v.stop();
-  v.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up.path, up.width, up.height, at, true);
+  v.start(svc_.server.url(up.path), up.width, up.height, at, true);
 }
 
 void PlayerScreen::leave_upscaled(const std::string& why) {

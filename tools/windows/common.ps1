@@ -57,10 +57,10 @@ function Stop-Server {
 function Start-Server {
   if (Test-Server) { Say 'MKStream is running on this PC.'; return }
   if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Stop-With 'Node.js is not installed on this PC. Get it from https://nodejs.org (version 22 or newer).' }
-  $p = Start-Process node -ArgumentList 'server.js' -WorkingDirectory (Join-Path $Root 'server') -WindowStyle Minimized -PassThru
+  $p = Start-Process node -ArgumentList 'server.js' -WorkingDirectory (Join-Path $Root 'server') -WindowStyle Hidden -PassThru
   Save-Text $PidFile "$($p.Id)"
   for ($i = 0; $i -lt 20; $i++) {
-    if (Test-Server) { Say 'MKStream is running on this PC (a small window, keep it open).'; return }
+    if (Test-Server) { Say 'MKStream is running on this PC.'; return }
     if ($p.HasExited) { break }
     Start-Sleep -Milliseconds 500
   }
@@ -75,13 +75,41 @@ function Get-PcAddress([string]$tvAddress) {
   finally { $udp.Close() }
 }
 
+# What the PC tells the helper on the TV is sealed with this key (server/lib/share.js). It never leaves home.
+function Get-TvKey {
+  $file = Join-Path $Data 'tv-key.txt'
+  if (-not (Test-Path $file)) {
+    $bytes = New-Object byte[] 32
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $random.GetBytes($bytes)
+    $random.Dispose()
+    Save-Text $file ([Convert]::ToBase64String($bytes))
+  }
+  return (Get-Content $file -Raw).Trim()
+}
+
+# Windows starts MKStream after every sign-in from now on. It can be turned off in Windows: Settings, Apps, Startup.
+function Enable-Autostart {
+  $link = Join-Path ([Environment]::GetFolderPath('Startup')) 'MKStream.lnk'
+  if (Test-Path $link) { return }
+  $s = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+  $s.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  $s.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $Root 'tools\windows\serve.ps1')`""
+  $s.WorkingDirectory = $Root
+  $s.WindowStyle = 7
+  $s.Description = 'Starts MKStream on this PC'
+  $s.Save()
+  Say 'MKStream now starts by itself with Windows.'
+}
+
 # Runs tools/tv/app.sh on the TV: "open", or "install <commit>" (needs /tmp/mkstream.ipk there).
 function Invoke-TvApp($tv, [string]$what) {
   $config = Join-Path $Work 'server.json'
-  Save-Text $config "{`"host`":`"$(Get-PcAddress $tv.address)`",`"port`":$Port}"
+  Save-Text $config "{`"host`":`"$(Get-PcAddress $tv.address)`",`"port`":$Port,`"key`":`"$(Get-TvKey)`"}"
   $script = Join-Path $Work 'app.sh'
   Save-Text $script ((Get-Content (Join-Path $Root 'tools/tv/app.sh') -Raw) -replace "`r", '')
   Send-Tv $tv $config '/tmp/mkstream-server.json'
+  Remove-Item $config -Force
   Send-Tv $tv $script '/tmp/mkstream-app.sh'
   $out = (Invoke-Tv $tv "sh /tmp/mkstream-app.sh $what").Text
   Save-Text (Join-Path $Data 'tv-install.log') "$(Get-Date -Format s)`n$out`n"

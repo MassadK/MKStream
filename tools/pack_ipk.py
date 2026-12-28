@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Pack the webOS IPK: the binary, the libraries it needs that the TV may lack, assets, appinfo and art.
+"""Pack the webOS IPK: the binary, the libraries it needs that the TV may lack, assets, appinfo and art,
+and the helper that runs beside the app: server/ with the Node it needs (tools/get_node.sh).
 
-usage: pack_ipk.py <binary> <sysroot> <readelf> <version> <out.ipk>
+usage: pack_ipk.py <binary> <sysroot> <readelf> <version> <out.ipk> <node folder>
 An IPK is an `ar` archive of debian-binary, control.tar.gz and data.tar.gz; the app lives under
 usr/palm/applications/<id>. Modes are kept (the binary and libraries must be executable).
 """
@@ -9,6 +10,8 @@ import io, json, os, struct, subprocess, sys, tarfile, time, zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent / "app"
+SERVER = HERE.parent / "server"
+NOT_ON_TV = {"test", "tools"}
 APP_ID = "com.massadk.mkstream"
 # Only libraries the TV lacks (or has too old) go in the package. Everything else comes from the TV itself:
 # a bundled copy of a common library (zlib, libpng...) is found first by the TV's own graphics libraries too, and an
@@ -64,6 +67,18 @@ def add_dir(tar, name):
     tar.addfile(info)
 
 
+def add_folder(tar, folder, name, leave_out=()):
+    add_dir(tar, name)
+    for p in sorted(folder.rglob("*")):
+        rel = p.relative_to(folder)
+        if rel.parts[0] in leave_out:
+            continue
+        if p.is_dir():
+            add_dir(tar, f"{name}/{rel.as_posix()}")
+        else:
+            add(tar, f"{name}/{rel.as_posix()}", p.read_bytes(), 0o755 if os.access(p, os.X_OK) else 0o644)
+
+
 def ar(members):
     out = b"!<arch>\n"
     for name, data in members:
@@ -73,7 +88,7 @@ def ar(members):
 
 
 def main():
-    binary, sysroot, readelf, version, out = sys.argv[1:6]
+    binary, sysroot, readelf, version, out, node = sys.argv[1:7]
     libs = bundle(binary, sysroot, readelf)
     root = f"usr/palm/applications/{APP_ID}"
     data = io.BytesIO()
@@ -90,13 +105,9 @@ def main():
         add_dir(tar, f"./{root}/lib")
         for n, p in sorted(libs.items()):
             add(tar, f"./{root}/lib/{n}", p.read_bytes(), 0o755)
-        assets = HERE / "assets"
-        for p in sorted(assets.rglob("*")):
-            rel = p.relative_to(assets).as_posix()
-            if p.is_dir():
-                add_dir(tar, f"./{root}/assets/{rel}")
-            else:
-                add(tar, f"./{root}/assets/{rel}", p.read_bytes())
+        add_folder(tar, HERE / "assets", f"./{root}/assets")
+        add_folder(tar, SERVER, f"./{root}/server", NOT_ON_TV)
+        add_folder(tar, Path(node), f"./{root}/node")
     control = io.BytesIO()
     with tarfile.open(fileobj=control, mode="w:gz") as tar:
         size = len(data.getvalue()) // 1024

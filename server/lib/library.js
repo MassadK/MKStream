@@ -19,10 +19,10 @@ import { createSwitches } from './switches.js';
 /** @typedef {ReturnType<typeof createLibrary>} Library */
 
 /**
- * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, sites: import('./subtitle-sites.js').SubtitleSites }} options
+ * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, onTv?: boolean, sites: import('./subtitle-sites.js').SubtitleSites }} options
  *   id: '' for the server on this PC; dir: where its choices are kept
  */
-export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites }) {
+export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites, onTv = false }) {
   const libraries = createLibraries({ plex, file: join(dir, 'libraries.json') });
   const ratings = createRatings({ plex, file: join(dir, 'ratings.json') });
   const anime = createAnime(join(dir, 'anime.json'));
@@ -30,7 +30,7 @@ export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites 
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
   const saved = createSavedSubtitles(join(dir, 'subtitles'));
-  const tools = { streams, captions: createCaptions({ plex }), saved, search: createSubtitleSearch({ plex, sites, saved }), upscale, vision, server: id };
+  const tools = { streams, captions: createCaptions({ plex }), saved, search: createSubtitleSearch({ plex, sites, saved }), upscale, vision, server: id, onTv };
   const switches = createSwitches(join(dir, 'switches.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });
@@ -45,7 +45,7 @@ export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites 
     movie,
     shows,
     show,
-    picture: createPictures({ plex, dir: pictures, of: id }),
+    picture: createPictures({ plex, dir: pictures, of: id, onTv }),
 
     /** Movies and episodes are played alike. @param {string | undefined} kind */
     videosOf: (kind) => (/^episode/.test(kind ?? '') ? show.videos : movie),

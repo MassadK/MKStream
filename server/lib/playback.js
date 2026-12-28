@@ -13,7 +13,7 @@ import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, server: string }} Tools server: its id, as two servers number their videos alike */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, saved: import('./saved-subtitles.js').SavedSubtitles, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, server: string, onTv: boolean }} Tools server: its id, as two servers number their videos alike; onTv: this runs on the TV, which has no ffmpeg */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -46,7 +46,7 @@ function doneAt(item) {
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked, server }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, saved, search, upscale, vision: repacked, server, onTv }, api, media: mediaAt, stream: streamAt = '', full: inPlex, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** @param {string} id @param {boolean} [again] */
   const full = async (id, again) => saved.addTo(id, await inPlex(id, again));
   /** Those that reached the end in this play. @type {Set<string>} */
@@ -78,7 +78,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     // Out of an .mkv it takes going through the whole file, which only the PC's own disk is fast enough for.
     const away = vision && !vision.why && !here && media.container === 'mkv';
     const all = languagesOf(sounds);
-    return { media, here, ...sound, convert, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
+    return { media, here, ...sound, convert, vision: away ? { on: false, why: "Only MKStream on the PC can do this, for the videos on that PC. It plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
   }
 
   /**
@@ -126,6 +126,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   /** What upscaling needs to know of an anime video. @param {string} id */
   async function enlarged(id) {
     const item = await full(id);
+    if (onTv) throw problem('Only MKStream on the PC can upscale.', 409);
     const { media, here, sound } = await chosen(id, item);
     const part = media?.Part?.[0];
     if (!part?.key || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
@@ -269,7 +270,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
-        upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
+        upscale: extra === '' && !onTv && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,

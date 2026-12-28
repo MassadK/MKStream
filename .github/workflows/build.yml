@@ -43,8 +43,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
-          path: ~/.cache/mks/tc
-          key: toolchain-${{ hashFiles('tools/build_tv.sh') }}
+          path: |
+            ~/.cache/mks/tc
+            ~/.cache/mks/node
+          key: toolchain-${{ hashFiles('tools/build_tv.sh', 'tools/get_node.sh') }}
       - name: Build tools
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ninja-build
       - name: Build and pack

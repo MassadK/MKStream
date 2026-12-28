@@ -1,4 +1,4 @@
-// Start-up and the main loop: finds the PC, keeps the stack of screens, hands inputs to the top one, draws.
+// Start-up and the main loop: starts the helper or finds the PC, keeps the stack of screens, hands inputs to the top one, draws.
 #include "app/app.h"
 
 #include <SDL.h>
@@ -24,6 +24,7 @@
 #include "data/reporter.h"
 #include "gfx/icons.h"
 #include "gfx/text.h"
+#include "platform/helper.h"
 #include "platform/luna.h"
 #include "platform/window.h"
 #include "stb_image_write.h"
@@ -118,6 +119,8 @@ struct Frames {
 int run() {
   logx::install_crash_log();
   logx::info("MKStream " MKS_VERSION " starting");
+  platform::Helper helper;
+  helper.start(platform::Window::app_dir());
   platform::Window window;
   if (!window.open("MKStream", static_cast<int>(kScreenW), static_cast<int>(kScreenH))) return 1;
   gfx::Renderer renderer;
@@ -130,8 +133,13 @@ int run() {
 
   const auto start = Clock::now();
   auto last_frame = start;
-  std::string status = "Looking for the PC…";
-  const auto find = [] { return find_server(platform::Window::app_dir()); };
+  std::string status = helper.there() ? "" : "Looking for the PC…";
+  // A helper that never answers (a TV it doesn't run on) leaves the PC, as before.
+  const auto find = [on_tv = helper.there()] {
+    if (on_tv)
+      if (Server s = wait_for_helper(platform::Helper::kPort); !s.host.empty()) return s;
+    return find_server(platform::Window::app_dir());
+  };
   auto finding = std::async(std::launch::async, find);
   data::Images no_images("", 0, 0, 0, 0);  // until the PC is found
   std::unique_ptr<data::Images> images;
@@ -198,7 +206,7 @@ int run() {
           return find();
         });
       } else {
-        logx::info("the PC is found");
+        logx::info(server.host == "127.0.0.1" ? "the helper on the TV answers" : "the PC is found");
         svc.server = server;
         images = std::make_unique<data::Images>(server.host, server.port, 3, kTextureBudget, kJpegBudget);
         reporter = std::make_unique<data::Reporter>(server.host, server.port);
@@ -216,6 +224,7 @@ int run() {
       else inputs.push_back(scripted(what));
     }
 
+    helper.watch();
     platform::luna::pump();
     svc.video.pump();
     svc.worker.run_done();
