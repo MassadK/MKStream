@@ -20,9 +20,12 @@ export function parseRange(header, size) {
   return start > end || start >= size ? 'bad' : { start, end };
 }
 
-/** @param {import('./reply.js').Req} req @param {import('./reply.js').Res} res @param {string} file */
-export async function sendFile(req, res, file) {
-  const { size } = await stat(file);
+/**
+ * @param {import('./reply.js').Req} req @param {import('./reply.js').Res} res @param {string} file
+ * @param {Buffer} [head] sent before the file, as if it were its beginning @param {string} [type] what the two are together
+ */
+export async function sendFile(req, res, file, head = Buffer.alloc(0), type = '') {
+  const size = head.length + (await stat(file)).size;
   const range = parseRange(req.headers.range, size);
   if (range === 'bad') {
     res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
@@ -31,13 +34,18 @@ export async function sendFile(req, res, file) {
   const { start, end } = range ?? { start: 0, end: size - 1 };
   /** @type {Record<string, string | number>} */
   const headers = {
-    'Content-Type': TYPES[/** @type {keyof typeof TYPES} */ (extname(file).toLowerCase())] ?? 'application/octet-stream',
+    'Content-Type': type || (TYPES[/** @type {keyof typeof TYPES} */ (extname(file).toLowerCase())] ?? 'application/octet-stream'),
     'Content-Length': end - start + 1,
     'Accept-Ranges': 'bytes',
   };
   if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
   res.writeHead(range ? 206 : 200, headers);
   if (req.method === 'HEAD') return void res.end();
+  if (start < head.length) {
+    const part = head.subarray(start, end + 1);
+    if (end < head.length) return void res.end(part);
+    res.write(part);
+  }
   // A TV that jumps drops the connection: not an error.
-  pipeline(createReadStream(file, { start, end }), res, () => {});
+  pipeline(createReadStream(file, { start: Math.max(0, start - head.length), end: end - head.length }), res, () => {});
 }

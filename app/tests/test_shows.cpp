@@ -17,9 +17,9 @@ TEST("a show's page: seasons, episodes, and where the next one is") {
 }
 
 TEST("the switches a page has, and why one can't be changed") {
-  const auto p = data::read_show_page(R"({"id":"7","trueHd":null,"dolbyVision":{"on":true,"why":"Only this picture."}})");
+  const auto p = data::read_show_page(R"({"id":"7","trueHd":null,"dolbyVision":{"on":true,"why":"Only this picture.","wait":true}})");
   CHECK(!p.true_hd.there);
-  CHECK(p.dolby_vision.there && p.dolby_vision.on);
+  CHECK(p.dolby_vision.there && p.dolby_vision.on && p.dolby_vision.wait);
   CHECK_EQ(p.dolby_vision.why, std::string("Only this picture."));
 }
 
