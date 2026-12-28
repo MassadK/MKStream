@@ -5,9 +5,9 @@ import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { onlySoundOfMp4, plainMp4 } from './mp4.js';
 import { languagesOf, pickSound } from './sound.js';
-import { statsOf } from './stats.js';
+import { sentAsItIs, sentByPlex, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
-import { SIZE, listOf, mainListOf, planOf } from './upscale.js';
+import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
 import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
@@ -68,9 +68,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const { trueHd, dolbyVision, language } = await wanted(id);
     const sounds = media ? streams(media, 2) : [];
     const { alone, ...sound } = pickSound(sounds, trueHd, language);
-    const others = alone && media && sound.sound ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
-    // The others can't be hidden from the TV: Plex sends the right one.
-    const convert = sound.convert || !others;
+    // The TV picks among several in its own way, so it finds only the right one.
+    const others = media && sound.sound && !sound.convert && sounds.length > 1 ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
+    // They can't be hidden, and the TV would surely take another: Plex sends the right one.
+    const convert = sound.convert || (alone && !others);
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
     const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, convert && !sound.trueHd?.on);
     const here = await plex.here(media?.Part?.[0]);
@@ -159,8 +160,15 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   return {
     setWatched,
 
-    /** Subtitles for it on the internet. @param {string} id @param {boolean} [again] ask the sites anew */
-    findSubtitles: (id, again) => search.find(id, playing(id), again),
+    /** How the converting that runs for it goes, for the small print. @param {string} id @param {boolean} upscaled the TV plays the upscaled one */
+    async sent(id, upscaled) {
+      const { media, sound } = await chosen(id, await full(id));
+      if (upscaled) return sentUpscaled(plex.machine, media, sound, !!sound && PASSED_ON.has(String(sound.codec)));
+      return sentByPlex({ machine: plex.machine, sound, session: await converted.converting(id) });
+    },
+
+    /** Subtitles for it on the internet. @param {string} id @param {{ again?: boolean, only?: string }} [how] */
+    findSubtitles: (id, how) => search.find(id, playing(id), how),
 
     /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
     async getSubtitles(id, pick) {
@@ -266,7 +274,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
-        stats: statsOf(media, sound, convert, withoutVision, asMp4),
+        stats: statsOf(media, sound, convert ? sentByPlex({ machine: plex.machine, sound }) : sentAsItIs(plex.machine, media, { withoutVision, repacked: asMp4 }), withoutVision),
       };
     },
 

@@ -65,7 +65,8 @@ class PlayerScreen : public app::Screen {
   int usual_subtitles() const;       // what the owner chose before, else Arabic or English
   void draw_subtitles(ui::Ctx& c, const ui::SubtitlePlace& at);
   void draw_beside_panel(ui::Ctx& c);  // what stays while the subtitles' panel is open
-  std::vector<std::pair<std::string, std::string>> stats() const;
+  data::Rows stats() const;
+  void follow_sent(float now);         // asks the PC how the converting goes, while the small print shows
   void save_look();
   // Tells the PC where the video is, so Plex can go on from there on any device.
   void report(const char* state);
@@ -101,6 +102,10 @@ class PlayerScreen : public app::Screen {
   int online_ask_ = 0;            // only the newest ask's answer counts
   bool panel_ = false;            // the subtitles' panel is open
   bool stats_ = false;            // the small print is on
+  data::Rows sent_;               // what the PC said last of the converting
+  std::string sent_from_;         // where it is asked, "" when nothing is converted
+  float sent_again_at_ = 0;
+  bool asking_sent_ = false;
 
   bool controls_ = true;
   float shown_at_ = -1;        // when the controls were last used; -1 = not drawn yet

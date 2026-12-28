@@ -1,4 +1,4 @@
-// Which of a video's soundtracks to play. The TV has no TrueHD and no DTS: a track in those is played from Plex's
+// Which of a video's soundtracks to play. The TV has no TrueHD, DTS, FLAC or Opus: a track in those is played from Plex's
 // converted stream, with the picture passed on as it is. One the TV has but wouldn't pick by itself plays from the file, with
 // the others hidden from it.
 
@@ -6,9 +6,9 @@ import { languageOf } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 
-/** Sound LG's player leaves silent. */
-const SILENT = new Set(['dca', 'dca-ma', 'dts', 'truehd', 'mlp']);
-const silent = (/** @type {Json} */ s) => SILENT.has(String(s.codec));
+/** Sound LG's player plays in a video. Any other, FLAC or Opus as well as DTS, it leaves out, and takes another track without a word. */
+const PLAYED = new Set(['aac', 'ac3', 'eac3', 'mp3', 'mp2', 'pcm']);
+const silent = (/** @type {Json} */ s) => !!s.codec && !PLAYED.has(String(s.codec));
 const isTrueHd = (/** @type {Json} */ s) => s.codec === 'truehd';
 const language = (/** @type {Json} */ s) => String(s.languageCode ?? s.language ?? '');
 const talkedOver = (/** @type {Json} */ s) => /comment/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`);
@@ -28,8 +28,8 @@ export function pickSound(all, wantsTrueHd, wanted = '') {
   const first = (/** @type {Json[]} */ some) => some.find((s) => s.selected) ?? some.find((s) => s.default) ?? some[0];
   const usual = first(sounds);
   if (!usual) return { sound: undefined, convert: false, alone: false, trueHd: null };
-  // Left to itself the TV plays the first one it can.
-  const byItself = all.find((s) => !silent(s));
+  // Left to itself the TV plays the one the file marks as its usual, else the first one it can.
+  const byItself = all.find((s) => s.default && !silent(s)) ?? all.find((s) => !silent(s));
   const pick = (/** @type {Json} */ sound, /** @type {{ on: boolean } | null} */ trueHd = null) => ({ sound, convert: silent(sound), alone: !silent(sound) && sound !== byItself, trueHd });
   /** The same language in a format the TV has, the fullest one. */
   const [other] = sounds.filter((s) => !silent(s) && language(s) === language(usual) && !talkedOver(s)).sort((a, b) => (b.channels ?? 0) - (a.channels ?? 0));
