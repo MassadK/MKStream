@@ -34,6 +34,7 @@ class Menu {
   void draw_server(ui::Ctx& c, const data::PlexServer& s, size_t number, const ui::Rect& r, bool on) const;
   Answer press(const Servers& servers);
   bool open_ = false, leaving_ = false;
+  bool pointed_ = false;  // the pointer has been on it since it opened
   Section current_ = Section::Movies;
   size_t focus_ = 0;  // the sections, then the servers
 };

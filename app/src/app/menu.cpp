@@ -41,6 +41,7 @@ ui::Rect server_row(size_t i, size_t servers) { return {24, servers_top(servers)
 void Menu::open(bool leaving) {
   open_ = true;
   leaving_ = leaving;
+  pointed_ = false;
   for (size_t i = 0; i < kCount; ++i)
     if (kEntries[i].section == current_) focus_ = i;
 }
@@ -52,7 +53,6 @@ void Menu::draw(ui::Ctx& c, const Servers& servers) const {
     c.r.rect({0, 0, 470, kScreenH}, dark);
     c.r.gradient({470, 0, kScreenW - 470, kScreenH}, ui::Dir::Right, {{0, dark}, {0.12f, dark.with_alpha(204)}, {0.5f, dark.with_alpha(89)}, {1, dark.with_alpha(89)}});
     ui::app_name(c, 44, 64, 46);
-    if (leaving_) c.text.draw(c.r, {Font::Regular, 23, kMuted}, 46, 132, "Press Back again to leave");
     if (n) c.text.draw(c.r, {Font::Regular, 22, kMuted}, 46, servers_top(n) - kHeading, "Plex servers");
   }
   for (size_t i = 0; i < kCount; ++i) {
@@ -103,9 +103,12 @@ Menu::Answer Menu::input(const platform::Input& in, const Servers& servers) {
     for (size_t i = 0; i < all; ++i)
       if ((i < kCount ? row(i, n) : server_row(i - kCount, n)).contains(in.px, in.py)) {
         focus_ = i;
+        pointed_ = true;
         return in.pointer_click ? press(servers) : a;
       }
-    if (in.px > kOpenW) close();
+    // Moving off the menu closes it, but only for a pointer that was on it: one resting elsewhere trembles in the hand.
+    if (in.px <= kOpenW) pointed_ = true;
+    else if (pointed_ || in.pointer_click) close();
     return a;
   }
   switch (in.action) {
