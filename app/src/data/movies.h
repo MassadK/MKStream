@@ -79,12 +79,18 @@ struct Extra {
   std::string id, title, length, picture;
 };
 
+// A switch on the page: whether the title has it, and is it on.
+struct Switch {
+  bool there = false, on = false;
+  std::string why;  // what keeps it from being changed ("" when it can be)
+};
+
 // What the pages of a movie and of a show both have.
 struct TitlePage {
   MovieCard card;
   std::string summary, tagline, age, file_name, trailer;  // trailer: its number among the extras, "" for none
   bool anime = false;
-  bool has_true_hd = false, true_hd = false;  // whether TrueHD can be chosen, and is
+  Switch true_hd, dolby_vision;
   std::vector<std::string> genres;
   std::vector<Person> cast;
   std::vector<Extra> extras;

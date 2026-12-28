@@ -6,13 +6,14 @@ import { inflateSync } from 'node:zlib';
 /** @typedef {{ number: number, type: number, codec: string, prefix: Buffer, packed: boolean }} Track */
 /** @typedef {{ s: number, e: number, data: Buffer }} Packet one subtitle: from, to (0 when the file doesn't say), what it holds */
 /** @typedef {{ s: number, cluster: number, within: number }} Place a packet's time (ms), its cluster, and where it is inside that */
+/** @typedef {{ at: number, bytes: Buffer }} Patch other bytes for a place in the file */
 /** @typedef {{ found: (p: Packet) => void, go: () => boolean }} Reading go: whether it is still wanted */
 /** @typedef {{ id: number, at: number, size: number }} Element at: where its contents begin; size: Infinity when not said */
 
 const ID = {
   Segment: 0x18538067, SeekHead: 0x114d9b74, Seek: 0x4dbb, SeekID: 0x53ab, SeekPosition: 0x53ac,
   Info: 0x1549a966, TimestampScale: 0x2ad7b1,
-  Tracks: 0x1654ae6b, TrackEntry: 0xae, TrackNumber: 0xd7, TrackType: 0x83, CodecID: 0x86,
+  Tracks: 0x1654ae6b, Checksum: 0xbf, TrackEntry: 0xae, BlockAdditionMapping: 0x41e4, BlockAddIDType: 0x41e7, TrackNumber: 0xd7, TrackType: 0x83, CodecID: 0x86,
   ContentEncodings: 0x6d80, ContentEncoding: 0x6240, ContentCompression: 0x5034, ContentCompAlgo: 0x4254, ContentCompSettings: 0x4255,
   Cues: 0x1c53bb6b, CuePoint: 0xbb, CueTime: 0xb3, CueTrackPositions: 0xb7, CueTrack: 0xf7, CueClusterPosition: 0xf1, CueRelativePosition: 0xf0,
   Cluster: 0x1f43b675, Timestamp: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1, BlockDuration: 0x9b,
@@ -53,12 +54,12 @@ function header(b, at, start) {
   return size ? { id: id.value, at: start + at + id.length + size.length, size: size.value } : null;
 }
 
-/** What is inside an element that was read whole. @param {Buffer} b @returns {Generator<{ id: number, data: Buffer }>} */
+/** What is inside an element that was read whole. @param {Buffer} b from: where the element itself begins in b @returns {Generator<{ id: number, data: Buffer, from: number }>} */
 function* inside(b) {
   for (let at = 0; at < b.length; ) {
     const h = header(b, at, 0);
     if (!h || h.at + h.size > b.length) return;
-    yield { id: h.id, data: b.subarray(h.at, h.at + h.size) };
+    yield { id: h.id, data: b.subarray(h.at, h.at + h.size), from: at };
     at = h.at + h.size;
   }
 }
@@ -66,6 +67,35 @@ function* inside(b) {
 const number = (/** @type {Buffer} */ b) => b.reduce((n, byte) => n * 256 + byte, 0);
 /** @param {Buffer} b @param {number} id */
 const child = (b, id) => [...inside(b)].find((x) => x.id === id)?.data;
+
+/** What marks a picture as Dolby Vision: its settings, and those of its second layer. */
+const DOLBY_VISION = new Set(['dvcC', 'dvvC', 'dvwC', 'hvcE']);
+
+/**
+ * What to change so a player no longer finds Dolby Vision in the file, only the HDR10 picture under it. Nothing moves:
+ * each mark becomes an empty space of its own size.
+ * @param {Buffer} tracks the file's list of tracks @param {number} at where it begins in the file @returns {Patch[]}
+ */
+function plainPicture(tracks, at) {
+  /** @type {Patch[]} */
+  const patches = [];
+  let sum = -1;
+  for (const entry of inside(tracks)) {
+    // A checksum over the list would no longer fit.
+    if (entry.id === ID.Checksum) sum = entry.from;
+    if (entry.id !== ID.TrackEntry) continue;
+    const start = entry.data.byteOffset - tracks.byteOffset;
+    for (const { id, data, from } of inside(entry.data)) {
+      if (id !== ID.BlockAdditionMapping || !DOLBY_VISION.has((child(data, ID.BlockAddIDType) ?? '').toString('latin1'))) continue;
+      const size = data.byteOffset + data.length - entry.data.byteOffset - from;
+      const space = Buffer.from([0xec, 0x01, 0, 0, 0, 0, 0, 0, 0]);
+      space.writeUInt32BE(size - space.length, 5);
+      patches.push({ at: at + start + from, bytes: space });
+    }
+  }
+  if (patches.length && sum >= 0) patches.push({ at: at + sum, bytes: Buffer.from([0xec]) });
+  return patches;
+}
 
 /** @param {Buffer} entry @returns {Track} */
 function track(entry) {
@@ -171,7 +201,9 @@ export async function openMatroska(file) {
     };
     const scale = number(child(await part(ID.Info), ID.TimestampScale) ?? Buffer.alloc(0)) || 1_000_000;
     const ms = (/** @type {number} */ ticks) => Math.round((ticks * scale) / 1e6);
-    const tracks = [...inside(await part(ID.Tracks))].filter((x) => x.id === ID.TrackEntry).map((x) => track(x.data));
+    const trackList = await part(ID.Tracks);
+    const noDolbyVision = plainPicture(trackList, parts.get(ID.Tracks)?.at ?? 0);
+    const tracks = [...inside(trackList)].filter((x) => x.id === ID.TrackEntry).map((x) => track(x.data));
 
     /** Its packet when a block is of the track. @param {Buffer} b @param {number} time the cluster's @param {number} lasts ticks @param {Track} t @returns {Packet | null} */
     const packet = (b, time, lasts, t) => {
@@ -270,6 +302,7 @@ export async function openMatroska(file) {
 
     return {
       tracks,
+      noDolbyVision,
 
       /** Where each packet of a track is, empty when the file has no index of it. @param {number} index */
       places: (index) => indexed(subtitles(index)),

@@ -152,8 +152,8 @@ void Video::on_message(const char* kind, const std::string& text) {
     clock_at(static_cast<int64_t>(v * time_scale_));
     return;
   }
-  // What the file holds is told whole: which soundtracks the TV found matters when one is silent.
-  logx::info("video event: " + text.substr(0, r["sourceInfo"].valid() ? 3000 : 300));
+  // What the file holds and how the picture is shown are told whole: which soundtracks the TV found, and which HDR.
+  logx::info("video event: " + text.substr(0, r["sourceInfo"].valid() || r["videoInfo"].valid() ? 3000 : 300));
   int64_t seek_to = 0;
   bool mute_again = false;
   {

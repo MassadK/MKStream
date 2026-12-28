@@ -5,6 +5,7 @@
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const RESOLUTIONS = { '8k': 8, '4k': 7, 2160: 7, 1440: 6, 1080: 5, 720: 4, 576: 3, 480: 2, sd: 1 };
+const SOUND_CODECS = { truehd: 'TrueHD', eac3: 'Dolby Digital Plus', ac3: 'Dolby Digital', dca: 'DTS', 'dca-ma': 'DTS', aac: 'AAC', flac: 'FLAC', opus: 'Opus', mp3: 'MP3', pcm: 'PCM' };
 const PICTURE_CODECS = { hevc: 'HEVC', h264: 'H.264', av1: 'AV1', vc1: 'VC-1', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vp9: 'VP9' };
 
 /** 7,080,000 → "1h 58min". @param {number} ms */
@@ -57,16 +58,25 @@ export function resolutionText(media) {
 /** @param {Json} media @param {number} type 1 picture, 2 sound, 3 subtitles @returns {Json[]} */
 export const streams = (media, type) => (media.Part?.[0]?.Stream ?? []).filter((/** @type {Json} */ s) => s.streamType === type);
 
+export const DOLBY_VISION = 'Dolby Vision';
+
 /** @param {Json | undefined} video */
 export function hdrText(video) {
   if (!video) return '';
-  if (video.DOVIPresent) return 'Dolby Vision';
+  if (video.DOVIPresent) return DOLBY_VISION;
   if (video.colorTrc === 'smpte2084') return 'HDR10';
   return video.colorTrc === 'arib-std-b67' ? 'HLG' : '';
 }
 
 /** 2 → "stereo", 6 → "5.1". @param {number} n */
 export const channelsText = (n) => ({ 1: 'mono', 2: 'stereo', 6: '5.1', 7: '6.1', 8: '7.1' })[n] ?? '';
+
+/** "English TrueHD Atmos 7.1". @param {Json} s */
+function soundText(s) {
+  const codec = SOUND_CODECS[/** @type {keyof typeof SOUND_CODECS} */ (String(s.codec))] ?? '';
+  const atmos = codec && /atmos/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`) ? 'Atmos' : '';
+  return [s.language ?? 'Unknown', codec, atmos, channelsText(s.channels)].filter(Boolean).join(' ');
+}
 
 const joined = (/** @type {string[]} */ words) => [...new Set(words.filter(Boolean))].join(', ');
 
@@ -79,7 +89,7 @@ export function fileFacts(item) {
     const [video] = streams(media, 1);
     const codec = String(media.videoCodec ?? '');
     rows.push(['Picture', joined([resolutionText(media), hdrText(video), PICTURE_CODECS[/** @type {keyof typeof PICTURE_CODECS} */ (codec)] ?? codec.toUpperCase()])]);
-    rows.push(['Sound', joined(streams(media, 2).map((s) => [s.language ?? 'Unknown', channelsText(s.channels)].filter(Boolean).join(' ')))]);
+    rows.push(['Sound', joined(streams(media, 2).map(soundText))]);
     rows.push(['Subtitles', joined(streams(media, 3).map((s) => s.language ?? 'Unknown')) || 'None']);
     const size = (media.Part ?? []).reduce((/** @type {number} */ n, /** @type {Json} */ p) => n + Number(p.size ?? 0), 0);
     if (size) rows.push(['Size', sizeText(size)]);

@@ -23,7 +23,9 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   `shows.find()`, so a library that wasn't chosen is never served. Plex addresses and tokens never reach
   the TV: pictures are `/pic/…`.
 - Sound: the TV has no TrueHD or DTS. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
-  passed on). The TrueHD switch is off unless turned on for that movie or show (`data/truehd.json`).
+  passed on, but as HDR10).
+- `lib/switches.js`: the TrueHD and Dolby Vision switches of a movie or show, off unless turned on. With Dolby Vision off the
+  file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
 - Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card

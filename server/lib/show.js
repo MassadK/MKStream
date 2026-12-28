@@ -54,9 +54,9 @@ function yearsText(item, episodes) {
 
 /**
  * @param {{ plex: import('./plex.js').Plex, shows: import('./shows.js').Shows, matching: ReturnType<typeof import('./matching.js').createMatching>,
- *   tools: import('./playback.js').Tools, trueHd: ReturnType<typeof import('./sound.js').createTrueHd> }} options
+ *   tools: import('./playback.js').Tools, switches: import('./switches.js').Switches }} options
  */
-export function createShow({ plex, shows, matching, tools, trueHd }) {
+export function createShow({ plex, shows, matching, tools, switches }) {
   const gone = 'That episode is no longer in the library.';
   const details = createDetails({ plex, gone });
   /** The episodes of the shows looked at last, in order. @type {Map<string, { at: number, episodes: Json[] }>} */
@@ -107,7 +107,7 @@ export function createShow({ plex, shows, matching, tools, trueHd }) {
     media: '/media/episode',
     stream: '/stream/episode',
     // Chosen for the whole show, so it goes on with the next episode.
-    wantsTrueHd: async (id) => trueHd.wanted((await find(id)).show),
+    wanted: async (id) => switches.of((await find(id)).show),
     isAnime: async (id) => (await shows.find((await find(id)).show)).anime,
     full: async (id, again) => (await find(id), details.of(id, again)),
     listed: async (id) => (await find(id)).episode,
@@ -175,7 +175,7 @@ export function createShow({ plex, shows, matching, tools, trueHd }) {
         seen: counted.filter(seen).length,
         total: counted.length,
         next: next ? { id: String(next.ratingKey), label: `${next.viewOffset > 0 ? 'Resume' : seen(next) ? 'Watch again from' : 'Play'} ${said}`, resume: next.viewOffset > 0 } : null,
-        trueHd: next && nextFull ? await videos.trueHd(String(next.ratingKey), nextFull) : null,
+        ...(next && nextFull ? await videos.switches(String(next.ratingKey), nextFull) : { trueHd: null, dolbyVision: null }),
         seasons: [...seasons.values()],
         fileName: String(bestMedia(episodes[0] ?? {})?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
       };

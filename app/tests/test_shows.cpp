@@ -16,6 +16,13 @@ TEST("a show's page: seasons, episodes, and where the next one is") {
   CHECK(data::read_show_page("broken").seasons.empty());
 }
 
+TEST("the switches a page has, and why one can't be changed") {
+  const auto p = data::read_show_page(R"({"id":"7","trueHd":null,"dolbyVision":{"on":true,"why":"Only this picture."}})");
+  CHECK(!p.true_hd.there);
+  CHECK(p.dolby_vision.there && p.dolby_vision.on);
+  CHECK_EQ(p.dolby_vision.why, std::string("Only this picture."));
+}
+
 TEST("a video says where its opening and credits are, and what comes after") {
   const auto v = data::read_video_item(R"({"title":"One","path":"/media/episode/1","line":"S1 E1, A","intro":{"fromMs":4000,"toMs":20000},"creditsMs":90000,"next":{"play":"/api/episodes/2/play","title":"2. B"}})");
   CHECK_EQ(v.intro_to_ms, int64_t{20000});

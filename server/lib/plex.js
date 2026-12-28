@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { Transform } from 'node:stream';
 import { createStore } from './store.js';
 
 const PINS = 'https://plex.tv/api/v2/pins';
@@ -13,6 +14,21 @@ const TIMEOUT_MS = 30_000;
 
 /** @param {string} message @param {number} status */
 const problem = (message, status) => Object.assign(new Error(message), { status });
+
+/** Lets a file through with some of its bytes changed. @param {import('./matroska.js').Patch[]} patches @param {number} at where in the file it begins */
+function patched(patches, at) {
+  return new Transform({
+    transform(/** @type {Buffer} */ chunk, _encoding, done) {
+      for (const p of patches) {
+        const from = Math.max(p.at, at);
+        const to = Math.min(p.at + p.bytes.length, at + chunk.length);
+        if (from < to) p.bytes.copy(chunk, from - at, from - p.at, to - p.at);
+      }
+      at += chunk.length;
+      done(null, chunk);
+    },
+  });
+}
 
 /** @param {{ file: string, version: string, fetchPlex?: typeof fetch }} options file: where the sign-in is kept */
 export function createPlex({ file, version, fetchPlex = fetch }) {
@@ -84,8 +100,9 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
      * Passes a video on to the TV, in the pieces it asks for. Plex may point to another address (a trailer on the
      * internet): that one is asked without the sign-in.
      * @param {import('./reply.js').Req} req @param {import('./reply.js').Res} res @param {string} path
+     * @param {import('./matroska.js').Patch[]} [patches] bytes the TV gets in place of the file's own
      */
-    async relay(req, res, path) {
+    async relay(req, res, path, patches = []) {
       const h = await headers();
       const go = (/** @type {URL} */ url, /** @type {Record<string, string>} */ sent, /** @type {number} */ hops) => {
         const range = req.headers.range ? { Range: req.headers.range } : {};
@@ -101,7 +118,8 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
           for (const name of ['content-type', 'content-length', 'content-range']) if (from.headers[name]) out[name] = String(from.headers[name]);
           res.writeHead(status, out);
           from.on('error', () => res.destroy());
-          from.pipe(res);
+          const begins = Number(/^bytes (\d+)-/.exec(out['content-range'] ?? '')?.[1] ?? 0);
+          (patches.length ? from.pipe(patched(patches, begins)) : from).pipe(res);
         });
         up.on('error', () => (res.headersSent ? res.destroy() : res.writeHead(502).end()));
         // A TV that jumps or leaves drops the connection: Plex stops sending too.

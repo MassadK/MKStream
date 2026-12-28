@@ -82,6 +82,7 @@ add_executable(mkstream
   src/data/images.cpp
   src/data/reporter.cpp
   src/features/filter_panel.cpp
+  src/features/format_switches.cpp
   src/features/keyboard.cpp
   src/features/libraries.cpp
   src/features/library.cpp

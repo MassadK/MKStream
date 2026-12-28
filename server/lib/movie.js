@@ -3,16 +3,16 @@ import { aboutTitle, createDetails, partPicture } from './details.js';
 import { card } from './movies.js';
 import { createPlayback } from './playback.js';
 import { pictureOf } from './shelf.js';
-import { bestMedia, fileFacts, hdrText, imdbScore, streams } from './words.js';
+import { DOLBY_VISION, bestMedia, fileFacts, hdrText, imdbScore, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {import('./movies.js').Movie} Movie */
 
 /**
  * @param {{ plex: import('./plex.js').Plex, movies: import('./movies.js').Movies, matching: ReturnType<typeof import('./matching.js').createMatching>,
- *   tools: import('./playback.js').Tools, trueHd: ReturnType<typeof import('./sound.js').createTrueHd> }} options
+ *   tools: import('./playback.js').Tools, switches: import('./switches.js').Switches }} options
  */
-export function createMovie({ plex, movies, matching, tools, trueHd }) {
+export function createMovie({ plex, movies, matching, tools, switches }) {
   const details = createDetails({ plex, gone: 'That movie is no longer in the library.' });
 
   /** Everything Plex knows about a movie in a chosen library. @param {string} id @param {boolean} [again] @returns {Promise<{ m: Movie, item: Json }>} */
@@ -24,7 +24,7 @@ export function createMovie({ plex, movies, matching, tools, trueHd }) {
     api: '/api/movies',
     media: '/media/movie',
     stream: '/stream/movie',
-    wantsTrueHd: trueHd.wanted,
+    wanted: switches.of,
     isAnime: async (id) => (await movies.find(id)).anime,
     full: async (id, again) => (await full(id, again)).item,
     listed: async (id) => (await movies.find(id)).item,
@@ -47,8 +47,9 @@ export function createMovie({ plex, movies, matching, tools, trueHd }) {
     async page(id) {
       const { m, item } = await full(id, true);
       const media = bestMedia(item);
+      const hdr = media ? hdrText(streams(media, 1)[0]) : '';
       return {
-        ...card({ ...m, item, rating: imdbScore(item) || m.rating, hdr: m.hdr || (!!media && !!hdrText(streams(media, 1)[0])) }),
+        ...card({ ...m, item, rating: imdbScore(item) || m.rating, hdr: m.hdr || !!hdr, hdrName: hdr === DOLBY_VISION ? hdr : undefined }),
         ...aboutTitle(id, item),
         resumeMs: Number(item.viewOffset ?? 0),
         durationMs: Number(item.duration ?? 0),
@@ -56,7 +57,7 @@ export function createMovie({ plex, movies, matching, tools, trueHd }) {
         file: fileFacts(item),
         fileName: String(media?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
         anime: m.anime,
-        trueHd: await playback.trueHd(id, item),
+        ...(await playback.switches(id, item)),
         collection: await collection(m, item),
       };
     },

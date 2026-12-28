@@ -15,8 +15,8 @@ import { createRatings } from './lib/ratings.js';
 import { readBody, sendJson, sendList, sendPicture, sendPiece } from './lib/reply.js';
 import { createShow } from './lib/show.js';
 import { createShows } from './lib/shows.js';
-import { createTrueHd } from './lib/sound.js';
 import { createStreams } from './lib/stream.js';
+import { createSwitches } from './lib/switches.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
@@ -47,10 +47,10 @@ export function createApp({
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
   const tools = { streams, captions: createCaptions({ plex }), upscale };
-  const trueHd = createTrueHd(join(dataDir, 'truehd.json'));
-  const movie = createMovie({ plex, movies, matching, tools, trueHd });
+  const switches = createSwitches(join(dataDir, 'switches.json'));
+  const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });
-  const show = createShow({ plex, shows, matching, tools, trueHd });
+  const show = createShow({ plex, shows, matching, tools, switches });
   const picture = createPictures({ plex, dir: pictures });
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
@@ -134,9 +134,9 @@ export function createApp({
       if (!bytes) return sendJson(res, 404, { error: 'no such picture' });
       sendPicture(res, bytes);
     }],
-    ['POST', /^\/api\/(movies|shows)\/(\d+)\/truehd$/, async (req, res, m) => {
+    ['POST', /^\/api\/(movies|shows)\/(\d+)\/(trueHd|dolbyVision)$/, async (req, res, m) => {
       const { id } = await (m[1] === 'shows' ? shows : movies).find(m[2] ?? '');
-      await trueHd.set(id, (await body(req)).on === true);
+      await switches.set(id, /** @type {import('./lib/switches.js').Which} */ (m[3]), (await body(req)).on === true);
       sendJson(res, 200, { ok: true });
     }],
 
@@ -152,9 +152,9 @@ export function createApp({
     }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m) => sendList(res, req.method === 'HEAD' ? '' : await videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m) => streams.piece(req, res, m[1] ?? '')],
-    ['GET', /^\/media\/episode\/(\d+)$/, async (req, res, m) => plex.relay(req, res, await show.videos.videoPath(m[1] ?? '', ''))],
-    ['GET', /^\/media\/show\/(\d+)\/extra\/(\d+)$/, async (req, res, m) => plex.relay(req, res, await show.extras.videoPath(m[1] ?? '', m[2] ?? ''))],
-    ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, async (req, res, m) => plex.relay(req, res, await movie.videoPath(m[1] ?? '', m[2] ?? ''))],
+    ['GET', /^\/media\/episode\/(\d+)$/, (req, res, m) => show.videos.send(req, res, m[1] ?? '')],
+    ['GET', /^\/media\/show\/(\d+)\/extra\/(\d+)$/, (req, res, m) => show.extras.send(req, res, m[1] ?? '', m[2] ?? '')],
+    ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, (req, res, m) => movie.send(req, res, m[1] ?? '', m[2] ?? '')],
     ['GET', /^\/pic\/(\d+|match)\/([\w-]+)$/, async (_req, res, m, url) => {
       const [, id = '', kind = ''] = m;
       const source = id === 'match' ? matching.picture(kind) : await (kind === 'still' || (await shows.has(id)) ? show : movie).pictureSource(id, kind);
