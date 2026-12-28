@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { inflateSync } from 'node:zlib';
 import { createApp } from '../app.js';
-import { captionsOf } from '../lib/captions.js';
+import { captionsOf, createCaptions } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
-import { onlySoundOfMp4, plainMp4 } from '../lib/mp4.js';
+import { onlySoundOfMp4, plainMp4, subtitlesOfMp4 } from '../lib/mp4.js';
 import { bitrateText, statsOf } from '../lib/stats.js';
 import { languagesOf, pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
@@ -378,6 +378,30 @@ test('subtitles from the internet: Arabic first, looking changes nothing, and th
   assert.equal((await post('/api/movies/101/subtitles/internet', { pick: found[1].id })).status, 404);
   assert.equal((await get('/api/movies/118/subtitles/internet')).found.length, 0);
   assert.equal((await get('/api/movies/101/play?extra=0')).subtitleSearch, '');
+});
+
+test('the text subtitles inside an MP4 are listed and read, wherever its pieces lie', async () => {
+  const table = (/** @type {string} */ name, /** @type {number[]} */ ...numbers) => box(name, uint(0), ...numbers.map((n) => uint(n)));
+  const line = (/** @type {Buffer} */ text) => Buffer.concat([Buffer.from([text.length >> 8, text.length & 255]), text]);
+  const none = line(Buffer.alloc(0));
+  const lines = [none, line(Buffer.from('Hello\rthere')), none, Buffer.concat([line(Buffer.from('مرحبا')), box('styl', 'x')]), line(Buffer.from('\ufeffHi', 'utf16le'))];
+  // Two pieces with something else between them: three lines, then two.
+  const [first, second] = [Buffer.concat(lines.slice(0, 3)), Buffer.concat(lines.slice(3))];
+  const start = box('ftyp', 'isom');
+  const at = start.length + 8;
+  const trak = (/** @type {string} */ kind, /** @type {Buffer[]} */ ...tables) =>
+    box('trak', box('edts', table('elst', 2, 500, 0xffffffff, 65536, 9000, 0, 65536)), box('mdia', table('mdhd', 0, 0, 100, 0), box('hdlr', uint(0), uint(0), kind), box('minf', box('stbl', ...tables))));
+  const file = join(dir, 'text.mp4');
+  await writeFile(file, Buffer.concat([
+    start, box('mdat', first, 'picture', second),
+    box('moov', table('mvhd', 0, 0, 1000, 0), trak('vide'), trak('sbtl', table('stts', 2, 2, 100, 3, 200), table('stsz', 0, lines.length, ...lines.map((l) => l.length)), table('stsc', 2, 1, 3, 1, 2, 2, 1), table('stco', 2, at, at + first.length + 7))),
+  ]));
+  const media = { container: 'mp4', Part: [{ file, Stream: [{ id: 7, streamType: 3, codec: 'mov_text', index: 1, languageCode: 'eng' }, { id: 8, streamType: 3, codec: 'dvd_subtitle', index: 2 }] }] };
+  assert.deepEqual(captionsOf(media).map((s) => [s.id, s.label, s.source]), [['7', 'English', 'video']]);
+  const captions = createCaptions({ plex: /** @type {any} */ ({ far: async () => false, file: () => file }) });
+  // Half a second later than its own clock, as the file asks.
+  assert.deepEqual((await captions({ Media: [media] }, '7')).cues(), [{ s: 1500, e: 2500, t: 'Hello\nthere' }, { s: 4500, e: 6500, t: 'مرحبا' }, { s: 6500, e: 8500, t: 'Hi' }]);
+  await assert.rejects(subtitlesOfMp4(file, 0), /can't be read/);
 });
 
 test('a language is known by its code, and an old find is searched for again', async () => {

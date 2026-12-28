@@ -11,8 +11,8 @@ import { streams } from './words.js';
 /** The owner's languages, in the owner's order. */
 const LANGUAGES = [['ar', 'Arabic'], ['en', 'English']];
 const MOST = 20;
-/** Plex answers before it has the file: it is looked for this long. */
-const WAIT_MS = 25_000;
+/** Plex says yes before it has the file, and also when its own site then fails, which only its log tells: it is looked for this long. */
+const WAIT_MS = 8000;
 const LOOK_AGAIN_MS = 700;
 const KEEP = 400;
 
@@ -29,7 +29,7 @@ export function createSubtitleSearch({ plex }) {
 
   /** Has Plex fetch it. Its key is only good for a while: a new search gives the same one a new key. @param {{ video: string, language: string, stream: Json }} picked */
   async function fetchOne({ video, language, stream }) {
-    // With the key alone Plex says yes and adds nothing: its own apps send all of this.
+    // All that Plex's own apps send.
     const go = (/** @type {Json} */ s) =>
       plex.send('PUT', at(video), { key: String(s.key), codec: String(s.codec || s.format || 'srt'), language: String(s.languageCode || (language === 'ar' ? 'ara' : 'eng')), hearingImpaired: s.hearingImpaired ? 1 : 0, forced: s.forced ? 1 : 0, providerTitle: String(s.providerTitle || 'OpenSubtitles') });
     try {
@@ -85,7 +85,7 @@ export function createSubtitleSearch({ plex }) {
           if (!captionsOf(media).some((c) => c.id === String(fresh.id))) throw problem("These are in a form the TV can't show. Try another one.", 409);
           return { media, track: String(fresh.id) };
         }
-        if (Date.now() > until) throw problem("Plex didn't get these subtitles from the internet. Try another one.", 504);
+        if (Date.now() > until) throw problem("Plex's online subtitle service didn't send these. Try another one, or try again later.", 504);
         await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
       }
     },

@@ -32,10 +32,10 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - LG's player knows Dolby Vision only in an MP4, so with the switch on an `.mkv` goes out as one (`lib/vision.js`): a beginning made here that says where
   every frame lies, then the file as it is. Making it takes one pass over the file, once, ahead of time; kept in `data/dolby-vision`. Not for profile 7 (discs).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
-  (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
+  (`matroska.js`, by its index when it has one) or `.mp4` (`mp4.js`, text only). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
   Each says its `source`: `file` beside the video, `video` inside it, `internet` when Plex downloaded it.
 - More subtitles from the internet: `lib/subtitle-search.js` asks Plex, which asks OpenSubtitles, for Arabic and English. Looking changes nothing; only the
-  one the owner picks is fetched (a PUT, answered before the file is there) and then stands among the video's own. The panel searches by itself when a video
+  one the owner picks is fetched (a PUT, answered with 200 before the file is there, and also when Plex's own site then fails) and then stands among the video's own. The panel searches by itself when a video
   has neither language. Plex drops a fetched one when another is chosen in Plex's own apps. Plex writes a language in its own words: go by `languageOf`.
 - How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
   `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
