@@ -10,6 +10,7 @@ const char* switch_hint(const data::TitlePage& p, Format f) {
   const auto& s = switch_of(p, f);
   if (f == Format::TrueHd) return s.on ? "On: the PC converts it" : "Off: Dolby Digital plays";
   if (!s.why.empty()) return s.on ? "Always on here" : "Not possible here";
+  if (s.on && s.wait) return "On: the PC gets it ready";
   return s.on ? "On" : "Off: plays in HDR10";
 }
 

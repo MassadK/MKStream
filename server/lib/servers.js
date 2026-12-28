@@ -114,6 +114,8 @@ export function createServers({ plex, file, make, now = Date.now }) {
   }
 
   return {
+    /** The one on this PC. */
+    home,
     current,
 
     /** Another sign-in: its servers are asked for again. */

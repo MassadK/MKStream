@@ -18,17 +18,17 @@ import { createSwitches } from './switches.js';
 /** @typedef {ReturnType<typeof createLibrary>} Library */
 
 /**
- * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale }} options
+ * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision }} options
  *   id: '' for the server on this PC; dir: where its choices are kept
  */
-export function createLibrary({ plex, id, dir, pictures, upscale }) {
+export function createLibrary({ plex, id, dir, pictures, upscale, vision }) {
   const libraries = createLibraries({ plex, file: join(dir, 'libraries.json') });
   const ratings = createRatings({ plex, file: join(dir, 'ratings.json') });
   const anime = createAnime(join(dir, 'anime.json'));
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
-  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale };
+  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale, vision };
   const switches = createSwitches(join(dir, 'switches.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });

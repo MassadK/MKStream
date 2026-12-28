@@ -3,13 +3,14 @@
 import { open } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 
-/** @typedef {{ number: number, type: number, codec: string, prefix: Buffer, packed: boolean }} Track */
+/** @typedef {{ number: number, type: number, codec: string, prefix: Buffer, packed: boolean, lasts: number }} Track lasts: ns of one frame, 0 when not said */
 /** @typedef {{ s: number, e: number, data: Buffer }} Packet one subtitle: from, to (0 when the file doesn't say), what it holds */
 /** @typedef {{ s: number, cluster: number, within: number }} Place a packet's time (ms), its cluster, and where it is inside that */
 /** @typedef {{ at: number, bytes: Buffer }} Patch other bytes for a place in the file */
 /** @typedef {{ found: (p: Packet) => void, go: () => boolean }} Reading go: whether it is still wanted */
 /** An open file, as far as it is used here. @typedef {{ stat: () => Promise<{ size: number }>, read: (into: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }>, close: () => Promise<void> }} Handle */
 /** Where a file is, or what opens it. @typedef {string | (() => Promise<Handle>)} File */
+/** @typedef {{ track: number, time: number, at: number, size: number, key: boolean }} Frame one picture or piece of sound: when it is shown (ticks), where it lies in the file */
 /** @typedef {{ id: number, at: number, size: number }} Element at: where its contents begin; size: Infinity when not said */
 
 const ID = {
@@ -18,13 +19,17 @@ const ID = {
   Tracks: 0x1654ae6b, Checksum: 0xbf, TrackEntry: 0xae, BlockAdditionMapping: 0x41e4, BlockAddIDType: 0x41e7, TrackNumber: 0xd7, TrackType: 0x83, CodecID: 0x86,
   ContentEncodings: 0x6d80, ContentEncoding: 0x6240, ContentCompression: 0x5034, ContentCompAlgo: 0x4254, ContentCompSettings: 0x4255,
   Cues: 0x1c53bb6b, CuePoint: 0xbb, CueTime: 0xb3, CueTrackPositions: 0xb7, CueTrack: 0xf7, CueClusterPosition: 0xf1, CueRelativePosition: 0xf0,
-  Cluster: 0x1f43b675, Timestamp: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1, BlockDuration: 0x9b,
+  Cluster: 0x1f43b675, Timestamp: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1, BlockDuration: 0x9b, ReferenceBlock: 0xfb,
+  DefaultDuration: 0x23e383,
 };
 const CLUSTER = Buffer.from('1f43b675', 'hex');
 const SUBTITLES = 17;
 const WINDOW = 256 * 1024;
 /** Enough for a line of text and what stands around it. */
 const NEAR = 4 * 1024;
+/** Read at each step when only the starts of frames are wanted. */
+const HOP = 16 * 1024;
+const LACES = 2 * 1024;
 const AT_ONCE = 8;
 /** A line that began this long before may still be on the screen. */
 const BEFORE_MS = 10_000;
@@ -69,6 +74,32 @@ function* inside(b) {
   }
 }
 
+/** The sizes of the frames that share a block, and where the first begins. @param {Buffer} b the block's start @param {number} at after its flags @param {number} kind of lacing @param {number} size the whole block's */
+function laced(b, at, kind, size) {
+  if (kind === 0) return { from: at, sizes: [size - at] };
+  const count = (b[at++] ?? 0) + 1;
+  /** @type {number[]} */
+  const sizes = [];
+  if (kind === 1) {
+    for (let i = 1; i < count; i++) {
+      let n = 0;
+      let byte = 255;
+      while (byte === 255) n += byte = b[at++] ?? 0;
+      sizes.push(n);
+    }
+  } else if (kind === 3) {
+    for (let i = 1; i < count; i++) {
+      const n = packed(b, at, false);
+      if (!n) throw broken();
+      // The first is a size, the others how much they differ from the one before.
+      sizes.push(i === 1 ? n.value : (sizes.at(-1) ?? 0) + n.value - (2 ** (7 * n.length - 1) - 1));
+      at += n.length;
+    }
+  }
+  if (kind === 2) return { from: at, sizes: Array.from({ length: count }, () => (size - at) / count) };
+  return { from: at, sizes: [...sizes, size - at - sizes.reduce((a, n) => a + n, 0)] };
+}
+
 const number = (/** @type {Buffer} */ b) => b.reduce((n, byte) => n * 256 + byte, 0);
 /** @param {Buffer} b @param {number} id */
 const child = (b, id) => [...inside(b)].find((x) => x.id === id)?.data;
@@ -104,10 +135,11 @@ function plainPicture(tracks, at) {
 
 /** @param {Buffer} entry @returns {Track} */
 function track(entry) {
-  const t = { number: 0, type: 0, codec: '', prefix: Buffer.alloc(0), packed: false };
+  const t = { number: 0, type: 0, codec: '', prefix: Buffer.alloc(0), packed: false, lasts: 0 };
   for (const { id, data } of inside(entry)) {
     if (id === ID.TrackNumber) t.number = number(data);
     else if (id === ID.TrackType) t.type = number(data);
+    else if (id === ID.DefaultDuration) t.lasts = number(data);
     else if (id === ID.CodecID) t.codec = data.toString('latin1').replace(/\0+$/, '');
     else if (id === ID.ContentEncodings) {
       const how = child(child(data, ID.ContentEncoding) ?? Buffer.alloc(0), ID.ContentCompression);
@@ -308,6 +340,63 @@ export async function openMatroska(file) {
     return {
       tracks,
       noDolbyVision,
+      /** Nanoseconds in a tick. */
+      scale,
+      size: end,
+
+      /**
+       * Every frame of some tracks, in the file's order. Only what stands before each is read.
+       * @param {Set<number>} wanted the tracks' numbers @param {(f: Frame) => void} found @param {(done: number) => boolean | Promise<boolean>} go told how much is done, 0 to 1; whether it is still wanted
+       */
+      frames: (wanted, found, go) =>
+        using(async () => {
+          let time = 0;
+          let far = { at: 0, b: Buffer.alloc(0) };
+          /** @param {number} at @param {number} length */
+          const bytes = async (at, length) => {
+            if (at < far.at || at + length > far.at + far.b.length) far = { at, b: await read(at, HOP) };
+            return far.b.subarray(at - far.at, at - far.at + length);
+          };
+          for (let pos = first; pos < end; ) {
+            const e = header(await bytes(pos, 12), 0, pos);
+            if (!e) throw broken();
+            if (e.id === ID.Cluster) {
+              if (!(await go(pos / end))) return false;
+              pos = e.at;
+              continue;
+            }
+            pos = e.at + e.size;
+            if (e.id === ID.Timestamp) time = number(await bytes(e.at, e.size));
+            if (e.id !== ID.SimpleBlock && e.id !== ID.BlockGroup) continue;
+            let block = e;
+            let key = false;
+            if (e.id === ID.BlockGroup) {
+              key = true;
+              let inner = null;
+              for (let at = e.at; at < pos; ) {
+                const x = header(await bytes(at, 12), 0, at);
+                if (!x) throw broken();
+                if (x.id === ID.Block) inner = x;
+                if (x.id === ID.ReferenceBlock) key = false;
+                at = x.at + x.size;
+              }
+              if (!inner) continue;
+              block = inner;
+            }
+            // Room for the sizes of many small frames that share a block.
+            const b = await bytes(block.at, Math.min(LACES, block.size));
+            const n = packed(b, 0, false);
+            if (!n || !wanted.has(n.value)) continue;
+            const flags = b.readUInt8(n.length + 2);
+            const { from, sizes } = laced(b, n.length + 3, (flags >> 1) & 3, block.size);
+            let at = block.at + from;
+            for (const size of sizes) {
+              found({ track: n.value, time: time + b.readInt16BE(n.length), at, size, key: e.id === ID.SimpleBlock ? (flags & 0x80) !== 0 : key });
+              at += size;
+            }
+          }
+          return true;
+        }),
 
       /** Where each packet of a track is, empty when the file has no index of it. @param {number} index */
       places: (index) => indexed(subtitles(index)),

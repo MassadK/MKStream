@@ -1,6 +1,7 @@
 // Playing a film, an episode or an extra, and keeping its place in Plex.
 import { captionsOf } from './captions.js';
 import { extrasOf, problem } from './details.js';
+import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { plainMp4 } from './mp4.js';
 import { pickSound } from './sound.js';
@@ -12,7 +13,7 @@ import { bestMedia, hdrText, resolutionText, streams } from './words.js';
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale }} Tools */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision }} Tools */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -45,7 +46,7 @@ function doneAt(item) {
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions, search, upscale }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, search, upscale, vision: repacked }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** Those that reached the end in this play. @type {Set<string>} */
   const finished = new Set();
 
@@ -66,7 +67,20 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     const sound = pickSound(media ? streams(media, 2) : [], trueHd);
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
     const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, sound.convert && !sound.trueHd?.on);
-    return { media, ...sound, vision };
+    const here = await plex.here(media?.Part?.[0]);
+    // Out of an .mkv it takes going through the whole file, which only the PC's own disk is fast enough for.
+    const away = vision && !vision.why && !here && media.container === 'mkv';
+    return { media, here, ...sound, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision };
+  }
+
+  /**
+   * The file's tracks for an MP4 with its Dolby Vision, null when it needs none: the TV knows Dolby Vision in an .mp4, but plays an .mkv as HDR10.
+   * @param {Awaited<ReturnType<typeof chosen>>} choice @returns {import('./vision.js').Source | null}
+   */
+  function mp4Of({ media, here, sound, vision }) {
+    const picture = media && streams(media, 1)[0];
+    if (!vision || (vision.why && !vision.on) || media.container !== 'mkv' || !here) return null;
+    return { file: String(media.Part[0].file), picture: Number(picture?.index ?? 0), sound: sound ? Number(sound.index ?? 1) : -1 };
   }
 
   /** What to change in the files played last to hide their Dolby Vision, by where they are. @type {Map<string, Promise<import('./matroska.js').Patch[]>>} */
@@ -166,8 +180,27 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
 
     /** For the title's page: the switches it has, null for those it hasn't. @param {string} id @param {Json} item */
     async switches(id, item) {
-      const { trueHd, vision } = await chosen(id, item);
-      return { trueHd, dolbyVision: vision };
+      const choice = await chosen(id, item);
+      const { trueHd, vision } = choice;
+      const source = mp4Of(choice);
+      // Also while it is off, so it is ready when it is turned on.
+      const got = source && (await repacked.prepare(source, vision?.on));
+      if (got?.state === 'failed') return { trueHd, dolbyVision: { on: false, why: got.why } };
+      return { trueHd, dolbyVision: got?.state === 'preparing' ? { ...vision, wait: true } : vision };
+    },
+
+    /** Gets a video's Dolby Vision ready that may be wanted soon. @param {string} id @param {boolean} [always] also when it is turned off */
+    async ahead(id, always = false) {
+      const choice = await chosen(id, await full(id));
+      const source = choice.vision?.on || always ? mp4Of(choice) : null;
+      if (source) await repacked.prepare(source, false);
+    },
+
+    /** Sends the file as an MP4 with its Dolby Vision. @param {import('./reply.js').Req} req @param {import('./reply.js').Res} res @param {string} id */
+    async sendMp4(req, res, id) {
+      const source = mp4Of(await chosen(id, await full(id)));
+      if (!source) throw problem('This one is played as it is.', 404);
+      await sendFile(req, res, source.file, await repacked.head(source), 'video/mp4');
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
@@ -184,12 +217,16 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
       const what = extra === '' ? item : extrasOf(item)[Number(extra)];
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
-      const { sound, convert, vision } = extra === '' ? await chosen(id, item) : { sound: streams(media, 2)[0], convert: false, vision: null };
-      const withoutVision = !!vision && !vision.on;
+      const choice = extra === '' ? await chosen(id, item) : null;
+      const { sound, convert, vision } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null };
+      const source = choice && vision?.on ? mp4Of(choice) : null;
+      const got = source && (await repacked.prepare(source, true));
+      const asMp4 = got?.state === 'ready';
+      const withoutVision = !!vision && (!vision.on || (!!got && !asMp4));
       const own = `${id}${extra === '' ? '' : `/extra/${extra}`}`;
       return {
         title: String(what.title),
-        path: convert ? `${streamAt}/${id}.m3u8` : `${mediaAt}/${own}`,
+        path: asMp4 ? `${mediaAt}/${id}/vision.mp4` : convert ? `${streamAt}/${id}.m3u8` : `${mediaAt}/${own}`,
         art: '',
         facts: [resolutionText(media)].filter(Boolean),
         about: '',
@@ -198,12 +235,12 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
         durationMs: Number(media.duration ?? what.duration ?? 0),
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
-        note: '',
+        note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
         upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
-        stats: statsOf(media, sound, convert, withoutVision),
+        stats: statsOf(media, sound, convert, withoutVision, asMp4),
       };
     },
 

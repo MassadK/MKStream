@@ -26,6 +26,8 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   passed on, but as HDR10).
 - `lib/switches.js`: the TrueHD and Dolby Vision switches of a movie or show, off unless turned on. With Dolby Vision off the
   file is sent as it is, only with its Dolby Vision marks blanked on the way (`matroska.js`, `mp4.js`).
+- LG's player knows Dolby Vision only in an MP4, so with the switch on an `.mkv` goes out as one (`lib/vision.js`): a beginning made here that says where
+  every frame lies, then the file as it is. Making it takes one pass over the file, once, ahead of time; kept in `data/dolby-vision`. Not for profile 7 (discs).
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
   Each says its `source`: `file` beside the video, `video` inside it, `internet` when Plex downloaded it.

@@ -106,6 +106,11 @@ test('a file that is not on this PC is read from its server, and only what needs
   await post('/api/servers', { id: 'second' });
   const v = await get('/api/movies/104/play');
   assert.equal(v.upscale, null);
+  await post('/api/movies/103/dolbyVision', { on: true });
+  const { dolbyVision } = await get('/api/movies/103');
+  assert.deepEqual([dolbyVision.on, /isn't on this PC/.test(dolbyVision.why)], [false, true]);
+  assert.equal((await get('/api/movies/103/play')).path, '/media/movie/103');
+  assert.equal((await fetch(`${base}/media/movie/103/vision.mp4`)).status, 404);
   assert.equal((await post('/api/movies/104/upscale', { on: true })).status, 409);
   const r = await fetch(base + v.path, { headers: { Range: 'bytes=4-7' } });
   assert.deepEqual([r.status, await r.text()], [206, 'ftyp']);

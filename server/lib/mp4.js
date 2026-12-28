@@ -10,7 +10,7 @@ const DESCRIPTION = 78;
 const TOO_BIG = 256 * 1024 * 1024;
 
 /** @param {Buffer} b @returns {Generator<{ kind: string, from: number, at: number, to: number }>} from: the box, at: its contents */
-function* boxes(b, from = 0, to = b.length) {
+export function* boxes(b, from = 0, to = b.length) {
   while (from + 8 <= to) {
     const small = b.readUInt32BE(from);
     const long = small === 1 && from + 16 <= to;

@@ -14,14 +14,17 @@ import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
 import { createTv } from './lib/tv.js';
 import { createUpscale } from './lib/upscale.js';
+import { createVision } from './lib/vision.js';
 
 const SMALL = 64 * 1024;
 const BIG = 32 * 1024 * 1024;
+/** After a start, what is made ahead of time waits this long. */
+const AHEAD_MS = 60_000;
 
 /**
  * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
  *   plex?: import('./lib/plex.js').HomePlex, pictures?: string,
- *   upscale?: import('./lib/upscale.js').Upscale }} options pictures: the folder they are kept in
+ *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, ahead?: boolean }} options pictures: the folder they are kept in; ahead: get things ready before they are asked for
  */
 export function createApp({
   version,
@@ -31,8 +34,10 @@ export function createApp({
   plex = createPlex({ file: join(dataDir, 'plex.json'), version }),
   pictures = picturesDir(dataDir),
   upscale = createUpscale({ dataDir }),
+  vision = createVision({ dataDir }),
+  ahead = false,
 }) {
-  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale }) });
+  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale, vision }) });
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
@@ -145,6 +150,7 @@ export function createApp({
     }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m, _url, on) => sendList(res, req.method === 'HEAD' ? '' : await on.videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m, _url, on) => on.streams.piece(req, res, m[1] ?? '')],
+    ['GET', /^\/media\/(movie|episode)\/(\d+)\/vision\.mp4$/, (req, res, m, _url, on) => on.videosOf(m[1]).sendMp4(req, res, m[2] ?? '')],
     ['GET', /^\/media\/episode\/(\d+)$/, (req, res, m, _url, on) => on.show.videos.send(req, res, m[1] ?? '')],
     ['GET', /^\/media\/show\/(\d+)\/extra\/(\d+)$/, (req, res, m, _url, on) => on.show.extras.send(req, res, m[1] ?? '', m[2] ?? '')],
     ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, (req, res, m, _url, on) => on.movie.send(req, res, m[1] ?? '', m[2] ?? '')],
@@ -195,6 +201,11 @@ export function createApp({
       else sendJson(res, status, { error: error.message });
     }
   });
-  server.on('close', () => upscale.close());
+  const later = ahead ? setTimeout(() => servers.home.movie.prepareAll().catch(() => {}), AHEAD_MS) : undefined;
+  server.on('close', () => {
+    clearTimeout(later);
+    upscale.close();
+    vision.close();
+  });
   return server;
 }
