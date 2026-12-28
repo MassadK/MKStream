@@ -100,11 +100,12 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
       return plex.bytes(String(s.key), {});
     },
 
-    /** The TV says where it is, so Plex can go on from there on any device. @param {string} id @param {{ state?: unknown, timeMs?: unknown }} told */
+    /** The TV says where it is, so Plex can go on from there on any device. @param {string} id @param {{ state?: unknown, timeMs?: unknown, lengthMs?: unknown }} told */
     async progress(id, told) {
       const [item, all] = [await listed(id), await full(id)];
       const state = ['playing', 'paused', 'stopped'].includes(String(told.state)) ? String(told.state) : 'playing';
-      const duration = Number(item.duration ?? 0);
+      // Plex knows no length for a file it hasn't looked into: the TV's player does.
+      const duration = Number(item.duration) || Math.max(0, Math.round(Number(told.lengthMs) || 0));
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (duration > 0 && time >= doneAt({ ...all, duration })) {

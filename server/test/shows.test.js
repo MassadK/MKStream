@@ -129,6 +129,35 @@ test('nothing of a library that was not chosen is served', async () => {
   await post('/api/libraries', chosen);
 });
 
+test('an episode Plex has not looked into: no length, quality, picture or words', async () => {
+  const bare = createPretendPlex();
+  const show = bare.shows.find((s) => s.title === 'Moon Lake Inn');
+  assert.ok(show);
+  Object.assign(show, { thumb: undefined, art: undefined, year: undefined, imdb: 0, Role: [] });
+  for (const e of show.episodes) Object.assign(e, { duration: undefined, thumb: undefined, summary: '', Marker: undefined, Media: [{ Part: [{ key: e.Media[0].Part[0].key }] }] });
+  const data = await mkdtemp(join(tmpdir(), 'mkstream-'));
+  await writeFile(join(data, 'plex.json'), JSON.stringify({ url: await open(bare.server), token: TOKEN }));
+  const other = createApp({ version: '1', sampleDir: data, dataDir: data, pictures: join(data, 'pictures') });
+  const at = await open(other);
+  const ask = async (/** @type {string} */ path, /** @type {object | undefined} */ body = undefined) => fetch(at + path, body && { method: 'POST', body: JSON.stringify(body) });
+  try {
+    await ask('/api/libraries', chosen);
+    const page = await (await ask(`/api/shows/${show.ratingKey}`)).json();
+    const [first] = page.seasons[0].episodes;
+    assert.deepEqual([first.length, first.picture, page.poster, page.art], ['', '', '', '']);
+    assert.doesNotMatch(JSON.stringify(page), /NaN|undefined|null min/);
+    const video = await (await ask(`/api/episodes/${first.id}/play`)).json();
+    assert.deepEqual([video.durationMs, video.subtitles], [0, []]);
+    // The TV's own player says how long it is, so it is marked watched all the same.
+    await ask(`/api/episodes/${first.id}/progress`, { state: 'playing', timeMs: 95_000, lengthMs: 100_000 });
+    assert.equal((await (await ask(`/api/shows/${show.ratingKey}`)).json()).seasons[0].episodes[0].watched, true);
+  } finally {
+    other.close();
+    bare.server.close();
+    await rm(data, { recursive: true });
+  }
+});
+
 test('what is next, and words', () => {
   const e = (/** @type {number} */ s, /** @type {number} */ n, more = {}) => ({ parentIndex: s, index: n, ...more });
   assert.equal(nextUp([]), undefined);

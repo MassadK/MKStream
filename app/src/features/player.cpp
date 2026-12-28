@@ -185,7 +185,7 @@ void PlayerScreen::choose_subtitles(int track) {
 void PlayerScreen::report(const char* state) {
   // Not before the picture moved: a video that never started must not lose its place.
   if (item_.progress.empty() || !svc_.video.shown()) return;
-  app::tell(svc_, item_.progress, "{\"state\":" + json::quote(state) + ",\"timeMs\":" + std::to_string(svc_.video.position_ms()) + "}");
+  app::tell(svc_, item_.progress, "{\"state\":" + json::quote(state) + ",\"timeMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length_ms()) + "}");
 }
 
 app::Outcome PlayerScreen::poll() {
