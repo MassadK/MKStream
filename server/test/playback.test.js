@@ -490,6 +490,7 @@ test('the small print says what is converted, and by what', async () => {
   assert.deepEqual(sentByPlex({ machine: 'Pi', sound, session }).slice(1), [['Picture sent', 'Converted, HEVC to H.264'], ['Sound sent', 'Converted, TrueHD 7.1 to Dolby Digital Plus 5.1'], ['Converted by', 'Pi, processor']]);
   assert.equal(sentByPlex({ machine: 'Pi', sound, session: { ...session, transcodeHwDecoding: 'vaapi', transcodeHwEncoding: 'vaapi' } })[3]?.[1], 'Pi, picture on graphics hardware, sound on processor');
   assert.equal(sentByPlex({ machine: 'Pi', sound, session: { ...session, audioDecision: 'copy', transcodeHwEncoding: 'vaapi' } })[3]?.[1], 'Pi, processor and graphics hardware');
+  assert.equal(sentByPlex({ machine: 'Pi', sound, session: { ...session, videoDecision: 'copy', throttled: true } })[3]?.[1], 'Pi, processor, resting, far ahead');
   assert.deepEqual(sentUpscaled('The PC', media, { codec: 'dca', channels: 6 }, false).slice(1), [['Picture sent', 'Converted, 1080p H.264 to 4K HEVC, upscaled'], ['Sound sent', 'Converted, DTS 5.1 to Dolby Digital Plus 5.1'], ['Converted by', 'The PC, picture on graphics card, sound on processor']]);
 
   // Until the TV has begun, Plex has nothing to tell.
