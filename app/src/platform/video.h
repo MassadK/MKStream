@@ -80,6 +80,8 @@ class Video {
   // known point while it plays. 0 = not counting.
   std::atomic<int64_t> clock_base_ms_{0};
   std::atomic<uint64_t> clock_since_{0};
+  // When LG's player said it can't play a soundtrack and nothing has played since; 0 = never.
+  std::atomic<uint64_t> doubt_at_{0};
   // The player told the video's size (it decodes a picture) or its time: a stream that plays, not just loads.
   std::atomic<bool> picture_known_{false}, reseeked_{false};
   // currentTime's unit: 0 not known yet, 1 ms, 1000 s (from two events some time apart).

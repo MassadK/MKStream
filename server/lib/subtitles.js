@@ -35,7 +35,7 @@ export function timeMs(text) {
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&nbsp;': ' ' };
 
 /** Styling out of a cue's text: <i>, <font …>, {\an8}. @param {string} text */
-const plain = (text) =>
+export const plain = (text) =>
   text
     .replace(/\{\\[^}]*\}/g, '')
     .replace(/<\/?[a-z][^>]*>/gi, '')
@@ -45,12 +45,33 @@ const plain = (text) =>
     .filter(Boolean)
     .join('\n');
 
+/** The words of a line in an ASS file: what comes after its other columns, "" for a drawing. @param {string} line @param {number} columns how many come before them */
+export function assText(line, columns) {
+  const words = line.split(',').slice(columns).join(',');
+  return /\\p[1-9]/.test(words) ? '' : plain(words.replace(/\\N/gi, '\n').replace(/\\h/g, ' ').replace(/\{[^}]*\}/g, ''));
+}
+
+/** @param {string} text an ASS or SSA file's */
+function parseAss(text) {
+  const lines = text.split(/\r?\n/);
+  const columns = (lines.find((l) => /^Format:.*\bText\s*$/i.test(l)) ?? '').replace(/^Format:/i, '').split(',').map((c) => c.trim().toLowerCase());
+  const [from, to] = [columns.indexOf('start'), columns.indexOf('end')];
+  return lines.flatMap((line) => {
+    const said = /^Dialogue:\s*(.*)$/.exec(line)?.[1];
+    if (!said) return [];
+    const parts = said.split(',');
+    const [s, e, t] = [timeMs(parts[from] ?? ''), timeMs(parts[to] ?? ''), assText(said, columns.length - 1)];
+    return e > s && t ? [{ s, e, t }] : [];
+  });
+}
+
 /**
- * SRT or WebVTT text as timed lines, in order of start.
+ * SRT, WebVTT or ASS text as timed lines, in order of start.
  * @param {string} text @returns {{ s: number, e: number, t: string }[]} ms, ms, text
  */
 export function parseCues(text) {
   const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (/^Dialogue:/m.test(text)) return parseAss(text).sort((a, b) => a.s - b.s || a.e - b.e);
   const cues = [];
   for (let i = 0; i < lines.length; i++) {
     const [from = '', to] = (lines[i] ?? '').split('-->');

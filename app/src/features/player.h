@@ -48,6 +48,9 @@ class PlayerScreen : public app::Screen {
   void nudge(int way, int64_t min_ms, bool repeat, float now);
   void seek_to(int64_t ms);
   void choose_subtitles(int track);  // -1 = off
+  void ask_cues();                   // its lines from the PC, and again while it still finds more
+  int usual_subtitles() const;       // what the owner chose before, else Arabic or English
+  void draw_subtitles(ui::Ctx& c, float bottom);
   // Tells the PC where the video is, so Plex can go on from there on any device.
   void report(const char* state);
   int64_t length_ms() const;
@@ -63,6 +66,11 @@ class PlayerScreen : public app::Screen {
   data::VideoItem item_;
   std::vector<data::Cue> cues_;
   int track_ = -1;
+  bool cues_done_ = true, asking_cues_ = false;
+  float last_ms_ = 0;             // the time at the last frame
+  float cues_again_at_ = 0;       // when to ask for the rest
+  std::string wanted_, note_;     // the label the owner chose; a message to show
+  bool subtitles_off_ = false;    // the owner turned them off
 
   bool controls_ = true;
   float shown_at_ = -1;        // when the controls were last used; -1 = not drawn yet

@@ -59,6 +59,12 @@ float MovieScreen::part_y(Part p) const {
   return y - scroll_.value();
 }
 
+const char* MovieScreen::hint(Btn b) const {
+  if (b == Btn::Info) return "Details, watched, Fix match";
+  if (b == Btn::TrueHd) return page_.true_hd ? "On: the PC converts it for the TV" : "Off: the Dolby soundtrack plays instead";
+  return "";
+}
+
 void MovieScreen::go_to(Part p) {
   part_ = p;
   scroll_.to(p >= kCast ? kView : 0);
@@ -67,7 +73,7 @@ void MovieScreen::go_to(Part p) {
 void MovieScreen::play(const std::string& extra, bool from_start) {
   if (starting_) return;
   starting_ = true;
-  app::request<data::VideoItem>(svc_, alive_, {"/api/movies/" + page_.card.id + "/play" + (extra.empty() ? "" : "?extra=" + extra)}, data::read_video_item,
+  app::request<data::VideoItem>(svc_, alive_, {"/api/movies/" + page_.card.id + "/play" + (extra.empty() ? "" : "?extra=" + extra), "", true}, data::read_video_item,
                                 [this, from_start](data::VideoItem v, const std::string& problem) {
                                   starting_ = false;
                                   note_ = problem;
@@ -114,17 +120,18 @@ void MovieScreen::draw_top(ui::Ctx& c) {
   float x = kX;
   const auto add = [&](Btn id, const char* icon, const char* label) {
     const bool on = part_ == kButtons && button_ == buttons_.size();
-    const ui::Rect r = ui::button(c, x, buttons_y, icon, label, on);
+    const ui::Rect r = id == Btn::TrueHd ? ui::switch_button(c, x, buttons_y, label, page_.true_hd, on) : ui::button(c, x, buttons_y, icon, label, on);
     buttons_.push_back({id, r});
     x += r.w + (on ? 24.f : 16.f);
   };
   const bool resume = page_.resume_ms > 0;
   add(Btn::Play, "play", resume ? "Resume" : page_.card.watched ? "Play again" : "Play");
   if (resume) add(Btn::Restart, "", "From the start");
+  if (page_.has_true_hd) add(Btn::TrueHd, "", "TrueHD");
   if (!page_.trailer.empty()) add(Btn::Trailer, "", "Trailer");
   add(Btn::Info, "info", "");
-  if (button_ < buttons_.size() && buttons_[button_].id == Btn::Info && part_ == kButtons)
-    c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, buttons_y, "Details, watched, Fix match");
+  if (button_ < buttons_.size() && part_ == kButtons)
+    c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, buttons_y, hint(buttons_[button_].id));
 
   float y = buttons_y + 90;
   if (resume && page_.duration_ms > 0) {
@@ -197,6 +204,10 @@ app::Outcome MovieScreen::press_button(Btn b) {
   switch (b) {
     case Btn::Play: play("", false); break;
     case Btn::Restart: play("", true); break;
+    case Btn::TrueHd:
+      page_.true_hd = !page_.true_hd;
+      app::tell(svc_, "/api/movies/" + page_.card.id + "/truehd", page_.true_hd ? "{\"on\":true}" : "{\"on\":false}");
+      break;
     case Btn::Trailer: play(page_.trailer, true); break;
     case Btn::Info: {
       const std::string at = "/api/movies/" + page_.card.id;

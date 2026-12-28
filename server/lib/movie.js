@@ -8,8 +8,11 @@ import { bestMedia, fileFacts, hdrText, imdbScore, streams } from './words.js';
 /** @typedef {Record<string, any>} Json */
 /** @typedef {import('./movies.js').Movie} Movie */
 
-/** @param {{ plex: import('./plex.js').Plex, movies: import('./movies.js').Movies, matching: ReturnType<typeof import('./matching.js').createMatching> }} options */
-export function createMovie({ plex, movies, matching }) {
+/**
+ * @param {{ plex: import('./plex.js').Plex, movies: import('./movies.js').Movies, matching: ReturnType<typeof import('./matching.js').createMatching>,
+ *   tools: import('./playback.js').Tools, trueHd: ReturnType<typeof import('./sound.js').createTrueHd> }} options
+ */
+export function createMovie({ plex, movies, matching, tools, trueHd }) {
   const details = createDetails({ plex, gone: 'That movie is no longer in the library.' });
 
   /** Everything Plex knows about a movie in a chosen library. @param {string} id @param {boolean} [again] @returns {Promise<{ m: Movie, item: Json }>} */
@@ -17,8 +20,11 @@ export function createMovie({ plex, movies, matching }) {
 
   const playback = createPlayback({
     plex,
+    tools,
     api: '/api/movies',
     media: '/media/movie',
+    stream: '/stream/movie',
+    wantsTrueHd: trueHd.wanted,
     full: async (id, again) => (await full(id, again)).item,
     listed: async (id) => (await movies.find(id)).item,
   });
@@ -49,6 +55,7 @@ export function createMovie({ plex, movies, matching }) {
         file: fileFacts(item),
         fileName: String(media?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
         anime: m.anime,
+        trueHd: await playback.trueHd(id, item),
         collection: await collection(m, item),
       };
     },

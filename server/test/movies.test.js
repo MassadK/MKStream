@@ -145,14 +145,13 @@ test('pictures come at the size asked, and are kept', async () => {
   assert.equal((await fetch(`${base}/pic/101/person-0?w=10&h=10`)).status, 200);
 });
 
-test('playing: the file in pieces, readable subtitles with Arabic first, and a word about silent sound', async () => {
+test('playing: the file in pieces, readable subtitles with Arabic first', async () => {
   const v = await get('/api/movies/101/play');
   assert.deepEqual([v.title, v.resumeMs, v.note], ['Cold Harbor Lights', 2_400_000, '']);
   assert.deepEqual(v.subtitles.map((/** @type {any} */ s) => s.label), ['Arabic', 'English']);
   assert.ok((await get(v.subtitles[0].path)).cues.length > 5);
   const r = await fetch(base + v.path, { headers: { Range: 'bytes=4-7' } });
   assert.deepEqual([r.status, await r.text()], [206, 'ftyp']);
-  assert.match((await get('/api/movies/102/play')).note, /DTS/);
   const trailer = await get('/api/movies/101/play?extra=0');
   assert.deepEqual([trailer.title, trailer.path, trailer.progress], ['Trailer', '/media/movie/101/extra/0', '']);
   assert.equal((await fetch(`${base}/api/movies/101/play?extra=9`)).status, 404);

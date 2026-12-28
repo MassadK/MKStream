@@ -35,6 +35,9 @@ void focus_ring(Ctx& c, const Rect& r, float radius);
 // A rounded button with an icon and a label (either may be ""), `on` = selected. Returns its box.
 Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view label, bool on);
 
+// The same shape with a switch in it: lit when `set`. Returns its box.
+Rect switch_button(Ctx& c, float x, float y, std::string_view label, bool set, bool on);
+
 // A round button over the video: an icon, or a short text when there is no such icon ("−10").
 void round_button(Ctx& c, const Rect& r, std::string_view icon, std::string_view text, bool on);
 
@@ -55,6 +58,9 @@ void heading(Ctx& c, float x, float y, std::string_view title, std::string_view 
 
 // "21:47", its right edge at x.
 void clock(Ctx& c, float right, float y, float size);
+
+// Subtitles that are a picture, in the same place.
+void subtitle_picture(Ctx& c, const gfx::Texture& t, float bottom);
 
 // Subtitles centred on the screen, the last line's bottom at `bottom`. Dark outline, readable over any picture.
 void subtitle(Ctx& c, std::string_view text, float bottom);

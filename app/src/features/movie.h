@@ -28,12 +28,13 @@ class MovieScreen : public app::Screen {
  private:
   // From top to bottom. The buttons are on the first view, the others on the second.
   enum Part { kButtons, kCast, kExtras, kCollection, kParts };
-  enum class Btn { Play, Restart, Trailer, Info };
+  enum class Btn { Play, Restart, TrueHd, Trailer, Info };
   struct Button {
     Btn id;
     ui::Rect box;
   };
   bool has(Part p) const;
+  const char* hint(Btn b) const;  // what a button does, beside the row when its label can't say it
   float part_y(Part p) const;  // where its row starts, scrolled
   void go_to(Part p);
   void load();

@@ -1,20 +1,17 @@
 // Playing a film, an episode or an extra, and keeping its place in Plex.
+import { captionsOf } from './captions.js';
 import { extrasOf, problem } from './details.js';
+import { pickSound } from './sound.js';
 import { bestMedia, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions> }} Tools */
+
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
 export const LIBRARY = 'com.plexapp.plugins.library';
-/** Sound LG's player leaves silent. */
-const SILENT = new Set(['dca', 'dca-ma', 'dts', 'truehd']);
-/** Subtitle files that can be read as they are; tracks inside the video come later. */
-const READABLE = new Set(['srt', 'subrip', 'vtt', 'webvtt']);
-
-/** Arabic first, then English. @param {string} label */
-const rank = (label) => (label.startsWith('Arabic') ? 0 : label.startsWith('English') ? 1 : 2);
 
 /** Where the credits at the end begin, 0 when Plex hasn't found them. @param {Json} item */
 export function creditsAt(item) {
@@ -37,12 +34,12 @@ function doneAt(item) {
 }
 
 /**
- * @param {{ plex: import('./plex.js').Plex, api: string, media: string, full: (id: string, again?: boolean) => Promise<Json>,
- *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void> }} options
- *   api, media: where the TV finds these, "/api/movies" and "/media/movie"; full: everything Plex knows about one, only
+ * @param {{ plex: import('./plex.js').Plex, tools: Tools, api: string, media: string, stream?: string, full: (id: string, again?: boolean) => Promise<Json>,
+ *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void>, wantsTrueHd?: (id: string) => Promise<boolean> }} options
+ *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, api, media: mediaAt, full, listed, watchedChanged = async () => {} }) {
+export function createPlayback({ plex, tools: { streams: converted, captions }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wantsTrueHd = async () => false }) {
   /** Those that reached the end in this play. @type {Set<string>} */
   const finished = new Set();
 
@@ -56,8 +53,25 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
     await watchedChanged(id);
   }
 
+  /** The file to play and its sound. @param {string} id @param {Json} item */
+  async function chosen(id, item) {
+    const media = bestMedia(item);
+    return { media, ...pickSound(media ? streams(media, 2) : [], await wantsTrueHd(id)) };
+  }
+
   return {
     setWatched,
+
+    /** For the title's page: whether TrueHD can be chosen, and is. @param {string} id @param {Json} item */
+    trueHd: async (id, item) => (await chosen(id, item)).trueHd,
+
+    /** The list that Plex's converted stream starts from. @param {string} id */
+    async converted(id) {
+      const item = await full(id);
+      const { media, sound } = await chosen(id, item);
+      if (!media?.Part?.[0] || !sound) throw problem('Plex has no file for this one.', 404);
+      return converted.start({ id, media: item.Media.indexOf(media), part: String(media.Part[0].id), sound });
+    },
 
     /** What the TV's player needs. @param {string} id @param {string} [extra] an extra's number, '' for the video itself */
     async play(id, extra = '') {
@@ -65,12 +79,12 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
       const what = extra === '' ? item : extrasOf(item)[Number(extra)];
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
-      const sounds = streams(media, 2);
-      const sound = sounds.find((s) => s.selected) ?? sounds.find((s) => s.default) ?? sounds[0];
-      const subtitles = extra === '' ? streams(media, 3).filter((s) => s.key && READABLE.has(String(s.codec))) : [];
+      const convert = extra === '' && (await chosen(id, item)).convert;
+      const own = `${id}${extra === '' ? '' : `/extra/${extra}`}`;
+      const subtitles = extra === '' ? captionsOf(media) : [];
       return {
         title: String(what.title),
-        path: `${mediaAt}/${id}${extra === '' ? '' : `/extra/${extra}`}`,
+        path: convert ? `${streamAt}/${id}.m3u8` : `${mediaAt}/${own}`,
         art: '',
         facts: [resolutionText(media)].filter(Boolean),
         about: '',
@@ -79,8 +93,8 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
         durationMs: Number(media.duration ?? what.duration ?? 0),
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
-        note: SILENT.has(String(sound?.codec ?? media.audioCodec ?? '')) ? `This one's sound is in a format (${/^t/.test(String(sound?.codec)) ? 'TrueHD' : 'DTS'}) the TV can't play by itself, so it may be silent for now.` : '',
-        subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: String(s.language ?? s.displayTitle ?? 'Unknown') })).sort((a, b) => rank(a.label) - rank(b.label)),
+        note: '',
+        subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred })),
       };
     },
 
@@ -92,13 +106,8 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
       return String(key);
     },
 
-    /** A subtitle file's bytes. @param {string} id @param {string} stream */
-    async subtitle(id, stream) {
-      const item = await full(id);
-      const s = (item.Media ?? []).flatMap((/** @type {Json} */ m) => streams(m, 3)).find((/** @type {Json} */ x) => String(x.id) === stream && x.key);
-      if (!s) throw problem('no such subtitles', 404);
-      return plex.bytes(String(s.key), {});
-    },
+    /** One of its subtitles, as timed lines or timed pictures. @param {string} id @param {string} track @param {number} [from] where the video is, ms */
+    subtitles: async (id, track, from) => captions(await full(id), track, from),
 
     /** The TV says where it is, so Plex can go on from there on any device. @param {string} id @param {{ state?: unknown, timeMs?: unknown, lengthMs?: unknown }} told */
     async progress(id, told) {
@@ -107,6 +116,7 @@ export function createPlayback({ plex, api, media: mediaAt, full, listed, watche
       // Plex knows no length for a file it hasn't looked into: the TV's player does.
       const duration = Number(item.duration) || Math.max(0, Math.round(Number(told.lengthMs) || 0));
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
+      if (state === 'stopped') converted.stop(id);
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (duration > 0 && time >= doneAt({ ...all, duration })) {
         if (finished.has(id)) return;

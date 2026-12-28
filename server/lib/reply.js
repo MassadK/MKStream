@@ -9,6 +9,12 @@ export function sendJson(res, status, body) {
   res.end(text);
 }
 
+/** The list a video stream starts from. @param {Res} res @param {string} text */
+export function sendList(res, text) {
+  res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store', ...(text ? { 'Content-Length': Buffer.byteLength(text) } : {}) });
+  res.end(text);
+}
+
 /** @param {Res} res @param {Buffer} bytes a JPEG or a PNG */
 export function sendPicture(res, bytes) {
   res.writeHead(200, { 'Content-Type': bytes[0] === 0x89 ? 'image/png' : 'image/jpeg', 'Content-Length': bytes.length });

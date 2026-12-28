@@ -10,6 +10,7 @@ namespace data {
 
 struct SubtitleTrack {
   std::string path, label;
+  bool preferred = false;  // worth turning on by itself
 };
 
 // The episode after this one.

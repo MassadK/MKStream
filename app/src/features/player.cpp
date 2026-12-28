@@ -9,6 +9,7 @@
 #include "app/request.h"
 #include "data/seek.h"
 #include "features/service_menu.h"
+#include "features/subtitle_list.h"
 #include "theme/text_util.h"
 #include "ui/movies.h"
 
@@ -23,6 +24,7 @@ constexpr float kCommitMs = 700;   // the video jumps this long after the last l
 constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
 constexpr float kReportMs = 10'000;
+constexpr float kCuesAgainMs = 1500;
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
 constexpr float kBarY = 808, kBarH = 10;
@@ -32,8 +34,8 @@ constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitle
 PlayerScreen::PlayerScreen(app::Services& svc, data::VideoItem video, int64_t at_ms) : svc_(svc), item_(std::move(video)) {
   for (size_t i = 0; i < buttons().size(); ++i)
     if (buttons()[i].id == Btn::Play) focus_ = i;
-  if (!item_.subtitles.empty()) choose_subtitles(0);
   start(at_ms);
+  choose_subtitles(usual_subtitles());
 }
 
 PlayerScreen::~PlayerScreen() {
@@ -58,7 +60,7 @@ const std::vector<PlayerScreen::Placed>& PlayerScreen::buttons() {
 
 std::string PlayerScreen::label(Btn b) const {
   switch (b) {
-    case Btn::Subtitles: return "Subtitles: " + (track_ < 0 ? "off" : item_.subtitles[static_cast<size_t>(track_)].label);
+    case Btn::Subtitles: return item_.subtitles.empty() ? "No subtitles" : "Subtitles: " + (track_ < 0 ? "off" : item_.subtitles[static_cast<size_t>(track_)].label);
     case Btn::Back10: return "Back 10 seconds";
     case Btn::Play: return svc_.video.playing() ? "Pause" : "Play";
     case Btn::Forward10: return "Forward 10 seconds";
@@ -75,25 +77,15 @@ void PlayerScreen::start(int64_t at_ms) {
 void PlayerScreen::go_on(data::VideoItem next) {
   report("stopped");
   svc_.video.stop();
-  // The same subtitles as before: their language, or none.
-  const std::string label = track_ < 0 ? "" : item_.subtitles[static_cast<size_t>(track_)].label;
-  const bool off = track_ < 0 && !item_.subtitles.empty();
   item_ = std::move(next);
-  cues_.clear();
-  track_ = -1;
   pending_ = -1;
   controls_ = on_bar_ = intro_left_ = was_playing_ = false;
   next_ = Next::Not;
   next_asked_ = next_wanted_ = false;
   next_video_.reset();
   next_problem_.clear();
-  if (!off && !item_.subtitles.empty()) {
-    int pick = 0;
-    for (size_t i = item_.subtitles.size(); i-- > 0;)
-      if (item_.subtitles[i].label == label) pick = static_cast<int>(i);
-    choose_subtitles(pick);
-  }
   start(item_.resume_ms);
+  choose_subtitles(usual_subtitles());
 }
 
 void PlayerScreen::follow_episode(ui::Ctx& c) {
@@ -170,16 +162,52 @@ void PlayerScreen::seek_to(int64_t ms) {
   svc_.video.seek(ms);
 }
 
+int PlayerScreen::usual_subtitles() const {
+  if (subtitles_off_) return -1;
+  int found = -1;
+  for (size_t i = item_.subtitles.size(); i-- > 0;) {
+    if (item_.subtitles[i].label == wanted_) return static_cast<int>(i);
+    if (item_.subtitles[i].preferred) found = static_cast<int>(i);
+  }
+  return found;
+}
+
 void PlayerScreen::choose_subtitles(int track) {
   track_ = track;
   cues_.clear();
-  if (track < 0) return;
-  const std::string path = item_.subtitles[static_cast<size_t>(track)].path;
-  app::request<std::vector<data::Cue>>(svc_, alive_, {path}, data::read_cues, [this, path](std::vector<data::Cue> cues, const std::string& problem) {
-    logx::info("subtitles: " + std::to_string(cues.size()) + " lines" + (problem.empty() ? "" : " (" + problem + ")"));
+  cues_done_ = true;
+  asking_cues_ = false;
+  if (track >= 0) ask_cues();
+}
+
+void PlayerScreen::ask_cues() {
+  asking_cues_ = true;
+  const std::string path = item_.subtitles[static_cast<size_t>(track_)].path;
+  app::request<data::Cues>(svc_, alive_, {path + "?at=" + std::to_string(svc_.video.position_ms())}, data::read_cues, [this, path](data::Cues cues, const std::string& problem) {
     // Not when others were chosen meanwhile, or the next episode began.
-    if (track_ >= 0 && item_.subtitles[static_cast<size_t>(track_)].path == path) cues_ = std::move(cues);
+    if (track_ < 0 || item_.subtitles[static_cast<size_t>(track_)].path != path) return;
+    logx::info("subtitles: " + std::to_string(cues.list.size()) + (cues.done ? "" : " so far") + (problem.empty() ? "" : " (" + problem + ")"));
+    if (!problem.empty()) {
+      note_ = "The subtitles didn't come. " + problem;
+      return choose_subtitles(-1);
+    }
+    if (!cues.done && cues_done_) note_ = "Finding the subtitles inside the file. They appear in a moment.";
+    asking_cues_ = false;
+    cues_again_at_ = last_ms_ + kCuesAgainMs;
+    cues_done_ = cues.done;
+    cues_ = std::move(cues.list);
   });
+}
+
+void PlayerScreen::draw_subtitles(ui::Ctx& c, float bottom) {
+  const int64_t at = svc_.video.position_ms();
+  ui::subtitle(c, data::text_at(cues_, at), bottom);
+  const auto pictures = data::pictures_at(cues_, at);
+  const std::string base = item_.subtitles[static_cast<size_t>(track_)].path + "/";
+  if (pictures.now >= 0)
+    if (const auto* t = c.images.get(base + std::to_string(pictures.now), 0)) ui::subtitle_picture(c, *t, bottom);
+  for (const int n : pictures.next)
+    if (n >= 0) c.images.get(base + std::to_string(n), 1);
 }
 
 void PlayerScreen::report(const char* state) {
@@ -191,12 +219,13 @@ void PlayerScreen::report(const char* state) {
 app::Outcome PlayerScreen::poll() {
   app::Outcome out;
   out.close = svc_.video.ended() && item_.next.play.empty();
-  out.note = std::exchange(item_.note, "");
+  out.note = std::exchange(item_.note.empty() ? note_ : item_.note, "");
   return out;
 }
 
 void PlayerScreen::update(ui::Ctx& c) {
   auto& v = svc_.video;
+  last_ms_ = c.now_ms;
   if (shown_at_ < 0) shown_at_ = c.now_ms;
   if (pending_ >= 0 && c.now_ms - pending_at_ >= kCommitMs) seek_to(pending_);
   // They stay while the video is paused, loading or moving.
@@ -207,6 +236,7 @@ void PlayerScreen::update(ui::Ctx& c) {
     reported_at_ = c.now_ms;
     report(was_playing_ ? "playing" : "paused");
   }
+  if (!cues_done_ && !asking_cues_ && c.now_ms >= cues_again_at_) ask_cues();
   if (controls_ && c.now_ms - shown_at_ > kHideMs) controls_ = false;
   follow_episode(c);
 }
@@ -218,7 +248,7 @@ void PlayerScreen::draw(ui::Ctx& c) {
   if (controls_)
     c.r.gradient({0, 0, kScreenW, kScreenH}, ui::Dir::Down,
                  {{0, hex(0x060809, 184)}, {0.24f, hex(0x060809, 0)}, {0.48f, hex(0x060809, 0)}, {0.92f, hex(0x060809, 240)}});
-  if (track_ >= 0 && !v.failed()) ui::subtitle(c, data::text_at(cues_, v.position_ms()), controls_ ? kSubtitleBottomControls : intro ? kSubtitleBottomIntro : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom);
+  if (track_ >= 0 && !v.failed()) draw_subtitles(c, controls_ ? kSubtitleBottomControls : intro ? kSubtitleBottomIntro : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom);
   if (controls_) draw_controls(c);
   else if (pending_ >= 0) draw_moving_line(c);
   else if (intro) draw_intro(c);
@@ -350,8 +380,15 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
   app::Outcome out;
   switch (b) {
     case Btn::Subtitles: {
-      const int count = static_cast<int>(item_.subtitles.size());
-      choose_subtitles(track_ + 1 < count ? track_ + 1 : -1);
+      std::vector<std::string> names;
+      for (const auto& s : item_.subtitles) names.push_back(s.label);
+      out.open = std::make_unique<SubtitleList>(std::move(names), track_, [this](int track, const std::string& name) {
+        // The next episode may have begun meanwhile, with others.
+        if (track >= static_cast<int>(item_.subtitles.size())) return;
+        subtitles_off_ = track < 0;
+        wanted_ = name;
+        choose_subtitles(track < 0 || item_.subtitles[static_cast<size_t>(track)].label == name ? track : usual_subtitles());
+      });
       break;
     }
     case Btn::Back10:

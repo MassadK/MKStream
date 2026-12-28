@@ -84,6 +84,7 @@ struct TitlePage {
   MovieCard card;
   std::string summary, tagline, age, file_name, trailer;  // trailer: its number among the extras, "" for none
   bool anime = false;
+  bool has_true_hd = false, true_hd = false;  // whether TrueHD can be chosen, and is
   std::vector<std::string> genres;
   std::vector<Person> cast;
   std::vector<Extra> extras;
