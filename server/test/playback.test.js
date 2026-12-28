@@ -7,9 +7,9 @@ import { inflateSync } from 'node:zlib';
 import { createApp } from '../app.js';
 import { captionsOf } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
-import { plainMp4 } from '../lib/mp4.js';
+import { onlySoundOfMp4, plainMp4 } from '../lib/mp4.js';
 import { bitrateText, statsOf } from '../lib/stats.js';
-import { pickSound } from '../lib/sound.js';
+import { languagesOf, pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
 import { createSubtitleSearch } from '../lib/subtitle-search.js';
 import { visionSwitch } from '../lib/switches.js';
@@ -156,12 +156,12 @@ test('a damaged stretch in a file without an index costs only what is in it', as
 test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex converts it', async () => {
   const sounds = [{ id: 1, codec: 'truehd', languageCode: 'eng', channels: 8, selected: true }, { id: 2, codec: 'ac3', languageCode: 'eng', channels: 2, title: 'Commentary' }, { id: 3, codec: 'ac3', languageCode: 'eng', channels: 6 }];
   const [hd, talk, dolby] = sounds;
-  assert.deepEqual(pickSound([hd, dolby, talk].map((s) => s ?? {}), false), { sound: dolby, convert: false, trueHd: { on: false } });
-  assert.deepEqual(pickSound(sounds, true), { sound: hd, convert: true, trueHd: { on: true } });
+  assert.deepEqual(pickSound([hd, dolby, talk].map((s) => s ?? {}), false), { sound: dolby, convert: false, alone: false, trueHd: { on: false } });
+  assert.deepEqual(pickSound(sounds, true), { sound: hd, convert: true, alone: false, trueHd: { on: true } });
   // The TV would play the commentary, which comes first.
-  assert.equal(pickSound(sounds, false).convert, true);
+  assert.deepEqual([pickSound(sounds, false).convert, pickSound(sounds, false).alone], [false, true]);
   // Nothing to choose: only TrueHD, or none.
-  assert.deepEqual(pickSound([hd ?? {}], false), { sound: hd, convert: true, trueHd: null });
+  assert.deepEqual(pickSound([hd ?? {}], false), { sound: hd, convert: true, alone: false, trueHd: null });
   assert.deepEqual(pickSound([{ codec: 'dca', languageCode: 'jpn' }, { codec: 'aac', languageCode: 'eng' }], false).convert, true);
   assert.equal(pickSound([], false).sound, undefined);
 });
@@ -267,6 +267,48 @@ test('a Dolby Vision switch that cannot be changed says why', () => {
   assert.match(visionSwitch(video, true, true)?.why ?? '', /sound/);
   assert.equal(visionSwitch({ ...video, DOVIProfile: 5 }, false, false)?.on, true);
   assert.equal(visionSwitch({ ...video, DOVIProfile: 7 }, true, false)?.on, false);
+});
+
+test('a language that was chosen plays: hidden from the TV are only the other soundtracks', async () => {
+  const [english, talk, french, hd] = [{ id: 1, codec: 'eac3', languageCode: 'eng', selected: true }, { id: 2, codec: 'ac3', languageCode: 'deu', title: 'Commentary' }, { id: 3, codec: 'ac3', languageCode: 'fra' }, { id: 4, codec: 'truehd', languageCode: 'fra' }];
+  const all = [english, talk, french, hd];
+  assert.deepEqual(languagesOf(all), ['English', 'French']);
+  assert.deepEqual(pickSound(all, false, 'French'), { sound: french, convert: false, alone: true, trueHd: { on: false } });
+  assert.deepEqual(pickSound(all, true, 'French'), { sound: hd, convert: true, alone: false, trueHd: { on: true } });
+  assert.deepEqual(pickSound(all, true, 'English'), { sound: english, convert: false, alone: false, trueHd: null });
+  assert.equal(pickSound(all, false, 'Danish').sound, english);
+
+  const file = await readFile(join(dir, 'indexed.mkv'));
+  const { onlySound, noDolbyVision } = await openMatroska(join(dir, 'indexed.mkv'));
+  for (const p of [...(onlySound(2) ?? []), ...noDolbyVision]) p.bytes.copy(file, p.at);
+  await writeFile(join(dir, 'one-sound.mkv'), file);
+  const again = await openMatroska(join(dir, 'one-sound.mkv'));
+  assert.deepEqual(again.tracks.map((t) => t.codec), ['V_MPEGH/ISO/HEVC', 'A_AC3', 'S_TEXT/UTF8', 'S_TEXT/ASS', 'S_HDMV/PGS']);
+  assert.deepEqual([onlySound(0), onlySound(9), again.noDolbyVision], [null, null, []]);
+
+  const trak = (/** @type {string} */ kind, /** @type {string} */ name) => box('trak', box('mdia', box('hdlr', uint(0), uint(0), kind), box(name, 'x')));
+  await writeFile(join(dir, 'sounds.mp4'), Buffer.concat([box('ftyp', 'isom'), box('moov', box('mvhd', 'x'), trak('vide', 'aaaa'), trak('soun', 'bbbb'), trak('soun', 'cccc'))]));
+  const bytes = await readFile(join(dir, 'sounds.mp4'));
+  const patches = await onlySoundOfMp4(join(dir, 'sounds.mp4'), 2);
+  assert.equal(patches?.length, 1);
+  assert.ok((patches?.[0]?.at ?? 0) < bytes.indexOf('bbbb') && (patches?.[0]?.at ?? 0) > bytes.indexOf('aaaa'));
+  assert.equal(await onlySoundOfMp4(join(dir, 'sounds.mp4'), 0), null);
+});
+
+test('the language is kept for the movie, and one the file cannot give alone comes from Plex', async () => {
+  assert.deepEqual((await get('/api/movies/101')).languages, { now: 'English', all: ['English', 'French'] });
+  assert.equal((await get('/api/movies/103')).languages, null);
+  const before = await get('/api/movies/101/play');
+  assert.deepEqual([before.path, before.languages.now], ['/media/movie/101', 'English']);
+  // The invented file isn't on this disk, so its other sound can't be hidden.
+  const after = await (await post('/api/movies/101/language', { language: 'French' })).json();
+  assert.deepEqual([after.path, after.languages.now], ['/stream/movie/101.m3u8', 'French']);
+  assert.equal((await get('/api/movies/101')).languages.now, 'French');
+  await fetch(base + after.path);
+  assert.ok(plex.asked.some((a) => a.startsWith('PUT') && a.includes('audioStreamID=1012')));
+  await post('/api/movies/101/language', { language: 'English' });
+  assert.equal((await post('/api/movies/999/language', { language: 'French' })).status, 404);
+  await post('/api/movies/101/progress', { state: 'stopped', timeMs: 0 });
 });
 
 test('sound in DTS is converted too', async () => {

@@ -23,6 +23,7 @@ const ID = {
   DefaultDuration: 0x23e383,
 };
 const CLUSTER = Buffer.from('1f43b675', 'hex');
+const SOUND = 2;
 const SUBTITLES = 17;
 const WINDOW = 256 * 1024;
 /** Enough for a line of text and what stands around it. */
@@ -107,31 +108,40 @@ const child = (b, id) => [...inside(b)].find((x) => x.id === id)?.data;
 /** What marks a picture as Dolby Vision: its settings, and those of its second layer. */
 const DOLBY_VISION = new Set(['dvcC', 'dvvC', 'dvwC', 'hvcE']);
 
+/** Empty space in place of an element, exactly as long. @param {number} size at least 9 */
+function space(size) {
+  const b = Buffer.from([0xec, 0x01, 0, 0, 0, 0, 0, 0, 0]);
+  b.writeUInt32BE(size - b.length, 5);
+  return b;
+}
+
 /**
- * What to change so a player no longer finds Dolby Vision in the file, only the HDR10 picture under it. Nothing moves:
- * each mark becomes an empty space of its own size.
- * @param {Buffer} tracks the file's list of tracks @param {number} at where it begins in the file @returns {Patch[]}
+ * Hides parts of the file's list of tracks from a player. Nothing moves: each becomes an empty space of its own size.
+ * @param {Buffer} tracks the list @param {number} at where it begins in the file
+ * @param {(entry: Buffer, n: number) => { from: number, size: number }[]} hide what to hide of a track: where it begins from the track's contents on, -1 for the whole track
+ * @returns {Patch[]}
  */
-function plainPicture(tracks, at) {
+function hideIn(tracks, at, hide) {
   /** @type {Patch[]} */
   const patches = [];
   let sum = -1;
+  let n = 0;
   for (const entry of inside(tracks)) {
     // A checksum over the list would no longer fit.
     if (entry.id === ID.Checksum) sum = entry.from;
     if (entry.id !== ID.TrackEntry) continue;
     const start = entry.data.byteOffset - tracks.byteOffset;
-    for (const { id, data, from } of inside(entry.data)) {
-      if (id !== ID.BlockAdditionMapping || !DOLBY_VISION.has((child(data, ID.BlockAddIDType) ?? '').toString('latin1'))) continue;
-      const size = data.byteOffset + data.length - entry.data.byteOffset - from;
-      const space = Buffer.from([0xec, 0x01, 0, 0, 0, 0, 0, 0, 0]);
-      space.writeUInt32BE(size - space.length, 5);
-      patches.push({ at: at + start + from, bytes: space });
-    }
+    for (const { from, size } of hide(entry.data, n++)) patches.push(from < 0 ? { at: at + entry.from, bytes: space(start - entry.from + entry.data.length) } : { at: at + start + from, bytes: space(size) });
   }
   if (patches.length && sum >= 0) patches.push({ at: at + sum, bytes: Buffer.from([0xec]) });
   return patches;
 }
+
+/** Without what marks it as Dolby Vision a player finds only the HDR10 picture under it. @param {Buffer} entry */
+const visionMarks = (entry) =>
+  [...inside(entry)]
+    .filter(({ id, data }) => id === ID.BlockAdditionMapping && DOLBY_VISION.has((child(data, ID.BlockAddIDType) ?? '').toString('latin1')))
+    .map(({ data, from }) => ({ from, size: data.byteOffset + data.length - entry.byteOffset - from }));
 
 /** @param {Buffer} entry @returns {Track} */
 function track(entry) {
@@ -239,7 +249,8 @@ export async function openMatroska(file) {
     const scale = number(child(await part(ID.Info), ID.TimestampScale) ?? Buffer.alloc(0)) || 1_000_000;
     const ms = (/** @type {number} */ ticks) => Math.round((ticks * scale) / 1e6);
     const trackList = await part(ID.Tracks);
-    const noDolbyVision = plainPicture(trackList, parts.get(ID.Tracks)?.at ?? 0);
+    const listAt = parts.get(ID.Tracks)?.at ?? 0;
+    const noDolbyVision = hideIn(trackList, listAt, visionMarks);
     const tracks = [...inside(trackList)].filter((x) => x.id === ID.TrackEntry).map((x) => track(x.data));
 
     /** Its packet when a block is of the track. @param {Buffer} b @param {number} time the cluster's @param {number} lasts ticks @param {Track} t @returns {Packet | null} */
@@ -340,6 +351,8 @@ export async function openMatroska(file) {
     return {
       tracks,
       noDolbyVision,
+      /** What to change so a player finds only one of the soundtracks; null when that number is no soundtrack. @param {number} index @returns {Patch[] | null} */
+      onlySound: (index) => (tracks[index]?.type !== SOUND ? null : hideIn(trackList, listAt, (_entry, n) => (n !== index && tracks[n]?.type === SOUND ? [{ from: -1, size: 0 }] : []))),
       /** Nanoseconds in a tick. */
       scale,
       size: end,

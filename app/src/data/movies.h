@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "data/languages.h"
+
 namespace data {
 
 // The three sections that list titles. Anime has shows and movies.
@@ -92,6 +94,7 @@ struct TitlePage {
   std::string summary, tagline, age, file_name, trailer;  // trailer: its number among the extras, "" for none
   bool anime = false;
   Switch true_hd, dolby_vision;
+  Languages languages;  // of a show's next episode
   std::vector<std::string> genres;
   std::vector<Person> cast;
   std::vector<Extra> extras;

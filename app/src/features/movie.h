@@ -28,7 +28,7 @@ class MovieScreen : public app::Screen {
  private:
   // From top to bottom. The buttons are on the first view, the others on the second.
   enum Part { kButtons, kCast, kExtras, kCollection, kParts };
-  enum class Btn { Play, Restart, TrueHd, DolbyVision, Trailer, Info };
+  enum class Btn { Play, Restart, TrueHd, DolbyVision, Language, Trailer, Info };
   struct Button {
     Btn id;
     ui::Rect box;

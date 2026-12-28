@@ -7,6 +7,8 @@
 #include <utility>
 #include <vector>
 
+#include "data/languages.h"
+
 namespace data {
 
 // Where subtitles come from: a file the owner put beside the video, a track inside it, or a site.
@@ -53,6 +55,7 @@ struct VideoItem {
   int64_t resume_ms = 0;      // where it was left
   bool hdr = false;
   std::vector<SubtitleTrack> subtitles;
+  Languages languages;
   std::string subtitle_search;  // where the PC finds more on the internet ("" when it can't for this one)
   std::vector<std::pair<std::string, std::string>> stats;  // the small print: "Bitrate", "58.2 Mbps"
   int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it

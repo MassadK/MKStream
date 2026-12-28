@@ -30,7 +30,7 @@ class ShowScreen : public app::Screen {
  private:
   // From top to bottom. Cast and extras are on the second view.
   enum Part { kButtons, kSeasons, kEpisodes, kCast, kExtras, kParts };
-  enum class Btn { Play, Restart, TrueHd, DolbyVision, Trailer, Info };
+  enum class Btn { Play, Restart, TrueHd, DolbyVision, Language, Trailer, Info };
   struct Button {
     Btn id;
     ui::Rect box;

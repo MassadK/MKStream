@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "features/color_picker.h"
+#include "features/language_panel.h"
 
 namespace features {
 
@@ -19,6 +20,8 @@ constexpr ui::Rect kSource{kX, 138, kInner, 92};
 constexpr float kListTop = 244, kStep = 56, kRowH = 54;
 constexpr size_t kInView = 5;
 constexpr float kListBottom = kListTop + kStep * static_cast<float>(kInView);
+// With a language to choose, the row for it takes the place of one of the list's.
+constexpr ui::Rect kLanguage{kX - kOut, 132, kInner + 2 * kOut, kRowH};
 constexpr float kColorsY = 546, kDot = 48;
 constexpr ui::Rect kBrightness{kX - kOut, 676, kInner + 2 * kOut, 134};
 constexpr ui::Rect kTrack{kX + 40, kBrightness.y + 66, kInner - 80, 10};
@@ -93,7 +96,9 @@ size_t SubtitlePanel::row_shown() const {
   return first + (chosen >= 0 ? static_cast<size_t>(chosen) : own);
 }
 
-ui::Rect SubtitlePanel::row(size_t i) const { return {kX - kOut, kListTop + static_cast<float>(i) * kStep - scroll_.value(), kInner + 2 * kOut, kRowH}; }
+float SubtitlePanel::list_top() const { return has_language() ? kListTop + kStep : kListTop; }
+
+ui::Rect SubtitlePanel::row(size_t i) const { return {kX - kOut, list_top() + static_cast<float>(i) * kStep - scroll_.value(), kInner + 2 * kOut, kRowH}; }
 
 size_t SubtitlePanel::color_shown() const {
   for (size_t i = 0; i < kOwn; ++i)
@@ -102,7 +107,7 @@ size_t SubtitlePanel::color_shown() const {
 }
 
 void SubtitlePanel::keep_in_view() {
-  const float shown = kListBottom - kListTop, y = static_cast<float>(row_) * kStep;
+  const float shown = kListBottom - list_top(), y = static_cast<float>(row_) * kStep;
   scroll_.set_limits(0, std::max(0.f, static_cast<float>(rows()) * kStep - shown));
   if (y < scroll_.target()) scroll_.to(y);
   if (y + kStep > scroll_.target() + shown) scroll_.to(y + kStep - shown);
@@ -134,13 +139,16 @@ void SubtitlePanel::update(ui::Ctx& c) {
     keep_in_view();
   }
   if (!rows() && part_ == Part::List) part_ = Part::Colors;
+  if (!has_language() && part_ == Part::Language) part_ = first_part();
   if (rows()) follow_online();
+  if (const float shown = kListBottom - list_top(); shown != shown_) shown_ = shown, keep_in_view();
   scroll_.update(c.dt_ms, 55);
 }
 
 void SubtitlePanel::draw(ui::Ctx& c) {
   if (picking_) return;
   ui::side_panel(c, kW, "Subtitles", false);
+  draw_language(c);
   draw_source(c);
   draw_list(c);
   c.r.rect({kX, kColorsY - 12, kInner, 1}, kButton);
@@ -169,6 +177,22 @@ void SubtitlePanel::draw_note(ui::Ctx& c) const {
   }
 }
 
+void SubtitlePanel::draw_language(ui::Ctx& c) const {
+  if (!has_language()) return;
+  const bool on = part_ == Part::Language;
+  const ui::Rect& r = kLanguage;
+  if (on) c.r.rect(r, kWhite, 18);
+  const Color ink = on ? kBackground : kWhite;
+  c.icons.draw(c.r, "voice", {r.x + kOut, r.y + (r.h - 28) / 2, 28, 28}, ink);
+  c.text.draw(c.r, {on ? Font::SemiBold : Font::Regular, 25, ink, r.h}, r.x + kOut + 46, r.y, "Spoken language");
+  const float right = r.x + r.w - kOut - 26;
+  c.icons.draw(c.r, "right", {right, r.y + (r.h - 26) / 2, 26, 26}, ink);
+  const gfx::TextStyle st{Font::Regular, 23, on ? kOnWhite : kSoft, r.h};
+  const std::string said = subject_.changing_language() ? "Changing…" : subject_.languages().now;
+  const float w = std::min(c.text.measure(st, said), 230.f);
+  c.text.draw(c.r, st, right - 10 - w, r.y, said, w);
+}
+
 std::string SubtitlePanel::none_yet() const {
   const auto& online = subject_.online;
   if (online.getting >= 0) return "Getting them…";
@@ -186,23 +210,26 @@ void SubtitlePanel::draw_source(ui::Ctx& c) const {
   const auto& tracks = subject_.tracks();
   const auto* t = chosen >= 0 ? &tracks[static_cast<size_t>(chosen)] : nullptr;
   constexpr float disc = 64;
-  c.r.rect(kSource, kPanel, 24);
-  const ui::Rect d{kSource.x + 18, kSource.y + (kSource.h - disc) / 2, disc, disc};
+  ui::Rect card = kSource;
+  if (has_language()) card.y += kStep;
+  c.r.rect(card, kPanel, 24);
+  const ui::Rect d{card.x + 18, card.y + (card.h - disc) / 2, disc, disc};
   c.r.rect(d, t ? kSoft : kButton, disc / 2);
   c.icons.draw(c.r, t ? words(t->source).icon : "off", {d.x + 15, d.y + 15, 34, 34}, t ? kBackground : kSoft);
-  const float x = d.x + disc + 20, room = kSource.x + kSource.w - 18 - x;
-  c.text.draw(c.r, {Font::Regular, 21, kMuted, 28}, x, kSource.y + 14, t ? "Now showing: " + t->label : tracks.empty() ? "This video has none" : "Now showing", room);
-  c.text.draw(c.r, {Font::SemiBold, 26, kWhite, 38}, x, kSource.y + 42, t ? words(t->source).full : tracks.empty() ? none_yet() : "Subtitles are off", room);
+  const float x = d.x + disc + 20, room = card.x + card.w - 18 - x;
+  c.text.draw(c.r, {Font::Regular, 21, kMuted, 28}, x, card.y + 14, t ? "Now showing: " + t->label : tracks.empty() ? "This video has none" : "Now showing", room);
+  c.text.draw(c.r, {Font::SemiBold, 26, kWhite, 38}, x, card.y + 42, t ? words(t->source).full : tracks.empty() ? none_yet() : "Subtitles are off", room);
 }
 
 void SubtitlePanel::draw_list(ui::Ctx& c) const {
   const auto& tracks = subject_.tracks();
   const auto& online = subject_.online;
   const int chosen = subject_.chosen();
-  c.r.push_clip({kScreenW - kW, kListTop, kW, kListBottom - kListTop});
+  const float top = list_top();
+  c.r.push_clip({kScreenW - kW, top, kW, kListBottom - top});
   for (size_t i = 0; i < rows(); ++i) {
     const ui::Rect r = row(i);
-    if (r.y >= kListBottom || r.y + r.h <= kListTop) continue;
+    if (r.y >= kListBottom || r.y + r.h <= top) continue;
     const auto [kind, index] = row_at(i);
     const bool on = part_ == Part::List && i == row_;
     const bool shown = kind == Row::Off ? chosen < 0 : kind == Row::Track && static_cast<int>(index) == chosen;
@@ -244,9 +271,9 @@ void SubtitlePanel::draw_list(ui::Ctx& c) const {
   }
   c.r.pop_clip();
   // How far down the list this is, when it is longer than its place.
-  if (const float all = static_cast<float>(rows()) * kStep, seen = kListBottom - kListTop; all > seen) {
+  if (const float all = static_cast<float>(rows()) * kStep, seen = kListBottom - top; all > seen) {
     const float h = std::max(30.f, seen * seen / all);
-    c.r.rect({kScreenW - 14, kListTop + (seen - h) * scroll_.value() / (all - seen), 4, h}, kFaint, 2);
+    c.r.rect({kScreenW - 14, top + (seen - h) * scroll_.value() / (all - seen), 4, h}, kFaint, 2);
   }
 }
 
@@ -304,6 +331,11 @@ app::Outcome SubtitlePanel::press() {
   app::Outcome out;
   auto& look = subject_.look;
   switch (part_) {
+    case Part::Language:
+      if (subject_.changing_language()) break;
+      picking_ = true;
+      out.open = std::make_unique<LanguagePanel>(subject_.languages(), false, subject_.speak);
+      break;
     case Part::List:
       if (row_ >= rows()) break;
       switch (const auto [kind, index] = row_at(row_); kind) {
@@ -335,13 +367,16 @@ app::Outcome SubtitlePanel::press() {
 
 void SubtitlePanel::move(int down) {
   if (part_ == Part::List) {
-    if (down < 0) row_ -= row_ > 0;
+    if (down < 0 && row_ == 0) part_ = first_part();
+    else if (down < 0) --row_;
     else if (row_ + 1 < rows()) ++row_;
     else part_ = Part::Colors;
     return keep_in_view();
   }
-  const Part first = rows() ? Part::List : Part::Colors;
-  part_ = static_cast<Part>(std::clamp(static_cast<int>(part_) + down, static_cast<int>(first), static_cast<int>(Part::Fonts)));
+  part_ = static_cast<Part>(std::clamp(static_cast<int>(part_) + down, static_cast<int>(first_part()), static_cast<int>(Part::Fonts)));
+  if (part_ == Part::List && !rows()) part_ = down < 0 ? first_part() : Part::Colors;
+  // From above it begins at its top, from below at its end.
+  if (part_ == Part::List && down > 0) row_ = 0, keep_in_view();
 }
 
 void SubtitlePanel::sideways(int way) {
@@ -352,7 +387,8 @@ void SubtitlePanel::sideways(int way) {
 }
 
 bool SubtitlePanel::point(float x, float y) {
-  if (y >= kListTop && y < kListBottom)
+  if (has_language() && kLanguage.contains(x, y)) return part_ = Part::Language, true;
+  if (y >= list_top() && y < kListBottom)
     for (size_t i = 0; i < rows(); ++i)
       if (row(i).contains(x, y)) return part_ = Part::List, row_ = i, true;
   for (size_t i = 0; i < kSwatches; ++i)

@@ -138,6 +138,15 @@ export function createApp({
       sendJson(res, 200, { ok: true });
     }],
 
+    // For the whole show when it is an episode. The player gets the video described anew.
+    ['POST', /^\/api\/(movies|shows|episodes)\/(\d+)\/language$/, async (req, res, m, _url, on) => {
+      const [, kind, id = ''] = m;
+      const language = String((await body(req)).language ?? '').slice(0, 60);
+      await on.switches.speak(kind === 'episodes' ? await on.show.showOf(id) : (await (kind === 'shows' ? on.shows : on.movies).find(id)).id, language);
+      if (kind === 'shows') return sendJson(res, 200, { ok: true });
+      on.videosOf(kind).begunAgain(id);
+      sendJson(res, 200, await (kind === 'episodes' ? on.show : on.movie).play(id));
+    }],
     ['POST', /^\/api\/(movies|episodes)\/(\d+)\/upscale$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).setUpscale(m[2] ?? '', await body(req)))],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(-pieces)?\.m3u8$/, async (_req, res, m, _url, on) => sendList(res, await on.videosOf(m[1]).upscaledList(m[2] ?? '', !!m[3]))],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled\/(\d+)\.ts$/, async (_req, res, m, _url, on) => {

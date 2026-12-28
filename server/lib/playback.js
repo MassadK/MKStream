@@ -3,12 +3,12 @@ import { captionsOf } from './captions.js';
 import { extrasOf, problem } from './details.js';
 import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
-import { plainMp4 } from './mp4.js';
-import { pickSound } from './sound.js';
+import { onlySoundOfMp4, plainMp4 } from './mp4.js';
+import { languagesOf, pickSound } from './sound.js';
 import { statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
 import { SIZE, listOf, mainListOf, planOf } from './upscale.js';
-import { bestMedia, hdrText, resolutionText, streams } from './words.js';
+import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
@@ -41,7 +41,7 @@ function doneAt(item) {
 
 /**
  * @param {{ plex: import('./plex.js').Plex, tools: Tools, api: string, media: string, stream?: string, full: (id: string, again?: boolean) => Promise<Json>,
- *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void>, wanted?: (id: string) => Promise<{ trueHd: boolean, dolbyVision: boolean }>,
+ *   listed: (id: string) => Promise<Json>, watchedChanged?: (id: string) => Promise<void>, wanted?: (id: string) => Promise<{ trueHd: boolean, dolbyVision: boolean, language?: string }>,
  *   isAnime?: (id: string) => Promise<boolean> }} options
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
@@ -60,17 +60,22 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     await watchedChanged(id);
   }
 
-  /** The file to play and its sound. @param {string} id @param {Json} item */
+  /** The file to play, its sound, and what to change in it so the TV plays that one. @param {string} id @param {Json} item */
   async function chosen(id, item) {
     const media = bestMedia(item);
-    const { trueHd, dolbyVision } = await wanted(id);
-    const sound = pickSound(media ? streams(media, 2) : [], trueHd);
+    const { trueHd, dolbyVision, language } = await wanted(id);
+    const sounds = media ? streams(media, 2) : [];
+    const { alone, ...sound } = pickSound(sounds, trueHd, language);
+    const others = alone && media && sound.sound ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
+    // The others can't be hidden from the TV: Plex sends the right one.
+    const convert = sound.convert || !others;
     // Turning Dolby Vision on turns TrueHD off, so only sound that can't do without converting stands in its way.
-    const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, sound.convert && !sound.trueHd?.on);
+    const vision = visionSwitch(media && streams(media, 1)[0], dolbyVision, convert && !sound.trueHd?.on);
     const here = await plex.here(media?.Part?.[0]);
     // Out of an .mkv it takes going through the whole file, which only the PC's own disk is fast enough for.
     const away = vision && !vision.why && !here && media.container === 'mkv';
-    return { media, here, ...sound, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision };
+    const all = languagesOf(sounds);
+    return { media, here, ...sound, convert, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
   }
 
   /**
@@ -83,21 +88,29 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     return { file: String(media.Part[0].file), picture: Number(picture?.index ?? 0), sound: sound ? Number(sound.index ?? 1) : -1 };
   }
 
-  /** What to change in the files played last to hide their Dolby Vision, by where they are. @type {Map<string, Promise<import('./matroska.js').Patch[]>>} */
-  const hidden = new Map();
-  /** @param {Json} media */
-  function hideDolbyVision(media) {
-    const file = String(media.Part[0].file ?? '');
-    const own = plex.file(media.Part[0]);
-    const patches = hidden.get(file) ?? (media.container === 'mkv' ? openMatroska(own).then((m) => m.noDolbyVision) : plainMp4(own));
-    hidden.delete(file);
-    hidden.set(file, patches);
-    if (hidden.size > 20) hidden.delete(/** @type {string} */ (hidden.keys().next().value));
-    // A file that can't be read is played as it is.
-    return patches.catch((e) => {
-      hidden.delete(file);
-      console.error(`Dolby Vision can't be turned off: ${e.message}`);
-      return [];
+  /** What to change in the files played last, by where they are and what is hidden. @type {Map<string, Promise<import('./matroska.js').Patch[] | null>>} */
+  const patches = new Map();
+  /**
+   * Hides a file's Dolby Vision, or its soundtracks but one. null when that can't be done.
+   * @param {Json} media @param {'vision' | 'sound'} what @param {number} [index] the soundtrack that stays
+   */
+  function hidden(media, what, index = -1) {
+    const file = String(media.Part?.[0]?.file ?? '');
+    const key = `${what}/${index}/${file}`;
+    const [mkv, mp4] = [media.container === 'mkv', ['mp4', 'mov'].includes(String(media.container))];
+    const own = plex.file(media.Part?.[0] ?? {});
+    const find = async () => {
+      if (what === 'vision') return mkv ? (await openMatroska(own)).noDolbyVision : plainMp4(own);
+      return mkv ? (await openMatroska(own)).onlySound(index) : mp4 ? onlySoundOfMp4(own, index) : null;
+    };
+    const found = patches.get(key) ?? find();
+    patches.delete(key);
+    patches.set(key, found);
+    if (patches.size > 40) patches.delete(/** @type {string} */ (patches.keys().next().value));
+    return found.catch((e) => {
+      patches.delete(key);
+      console.error(`${what === 'vision' ? "Dolby Vision can't be turned off" : "The other soundtracks can't be hidden"}: ${e.message}`);
+      return null;
     });
   }
 
@@ -178,15 +191,15 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away */
     upscaledPiece: async (id, n, left) => upscale.piece((await enlarged(id)).video, n, left),
 
-    /** For the title's page: the switches it has, null for those it hasn't. @param {string} id @param {Json} item */
+    /** For the title's page: the switches and languages it has, null for those it hasn't. @param {string} id @param {Json} item */
     async switches(id, item) {
       const choice = await chosen(id, item);
-      const { trueHd, vision } = choice;
+      const { trueHd, vision, languages } = choice;
       const source = mp4Of(choice);
       // Also while it is off, so it is ready when it is turned on.
       const got = source && (await repacked.prepare(source, vision?.on));
-      if (got?.state === 'failed') return { trueHd, dolbyVision: { on: false, why: got.why } };
-      return { trueHd, dolbyVision: got?.state === 'preparing' ? { ...vision, wait: true } : vision };
+      if (got?.state === 'failed') return { trueHd, languages, dolbyVision: { on: false, why: got.why } };
+      return { trueHd, languages, dolbyVision: got?.state === 'preparing' ? { ...vision, wait: true } : vision };
     },
 
     /** Gets a video's Dolby Vision ready that may be wanted soon. @param {string} id @param {boolean} [always] also when it is turned off */
@@ -201,6 +214,12 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
       const source = mp4Of(await chosen(id, await full(id)));
       if (!source) throw problem('This one is played as it is.', 404);
       await sendFile(req, res, source.file, await repacked.head(source), 'video/mp4');
+    },
+
+    /** Something about it was chosen anew: what the PC makes of it for the TV begins again. @param {string} id */
+    begunAgain(id) {
+      converted.stop(id);
+      upscale.stop(id);
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
@@ -218,7 +237,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
       const choice = extra === '' ? await chosen(id, item) : null;
-      const { sound, convert, vision } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null };
+      const { sound, convert, vision, languages } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null, languages: null };
       const source = choice && vision?.on ? mp4Of(choice) : null;
       const got = source && (await repacked.prepare(source, true));
       const asMp4 = got?.state === 'ready';
@@ -239,6 +258,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
         upscale: extra === '' && (await isAnime(id)) && (await plex.here(media.Part[0])) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
+        languages,
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
         stats: statsOf(media, sound, convert, withoutVision, asMp4),
       };
@@ -247,10 +267,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, se
     /** Sends the file itself. @param {import('./reply.js').Req} req @param {import('./reply.js').Res} res @param {string} id @param {string} [extra] */
     async send(req, res, id, extra = '') {
       const item = await full(id);
-      const { media, vision } = extra === '' ? await chosen(id, item) : { media: extrasOf(item)[Number(extra)]?.Media[0], vision: null };
+      const { media, vision, others } = extra === '' ? await chosen(id, item) : { media: extrasOf(item)[Number(extra)]?.Media[0], vision: null, others: [] };
       const key = media?.Part?.[0]?.key;
       if (!key) throw problem('Plex has no file for this one.', 404);
-      await plex.relay(req, res, String(key), vision && !vision.on ? await hideDolbyVision(media) : []);
+      await plex.relay(req, res, String(key), [...others, ...((vision && !vision.on && (await hidden(media, 'vision'))) || [])]);
     },
 
     /** One of its subtitles, as timed lines or timed pictures. @param {string} id @param {string} track @param {number} [from] where the video is, ms */

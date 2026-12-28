@@ -87,6 +87,7 @@ add_executable(mkstream
   src/features/filter_panel.cpp
   src/features/format_switches.cpp
   src/features/keyboard.cpp
+  src/features/language_panel.cpp
   src/features/libraries.cpp
   src/features/library.cpp
   src/features/match.cpp
