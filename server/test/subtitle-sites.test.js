@@ -60,8 +60,9 @@ const fetchSite = async (/** @type {URL} */ url, /** @type {any} */ { method = '
   if (url.host === 'api.subdl.com') {
     if (q.get('api_key') !== 'good') return say({ status: false, error: 'api_key is not valid' }, 403);
     if (q.get('type') === 'tv') return say({ status: true, subtitles: [{ release_name: 'Whole.Season', url: '/subtitle/season.zip?api_key=good', hi: false, episode: null, episode_end: 0 }, { release_name: 'Later', url: '/subtitle/l.zip', episode_from: 3, episode_end: 6 }, { release_name: 'Other', url: '/subtitle/o.zip', episode: 1 }] });
-    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip?api_key=good' }, { release_name: 'Film.HDRip', url: '/subtitle/c.zip' }, { release_name: 'Film_TRAILER_2', url: '/subtitle/t.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
+    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip?api_key=good' }, { release_name: 'Film.HDRip', url: '/subtitle/gone.zip' }, { release_name: 'Film_TRAILER_2', url: '/subtitle/t.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
   }
+  if (url.pathname === '/subtitle/gone.zip' || (url.pathname === '/subtitle/a.zip' && q.get('api_key') !== 'good')) return say({}, 404);
   if (url.host === 'dl.subdl.com') return new Response(zipOf(url.pathname.endsWith('season.zip') ? [['readme.txt', srt('no')], ['Show.S01E02.srt', srt('second')], ['Show.S01E01.srt', srt('first')]] : [['x/film.srt', srt('مرحبا')]]));
   if (url.pathname.endsWith('/login')) return JSON.parse(body).password === 'right' ? say({ token: 'signed', base_url: 'vip-api.opensubtitles.com' }) : say({}, 401);
   if (headers['Api-Key'] !== 'key2' && url.host.endsWith('opensubtitles.com') && url.host !== 'www.opensubtitles.com') return say({}, 403);
@@ -134,6 +135,9 @@ test('both sites stand in one list, Arabic first, and a picked one joins the vid
   assert.equal(plex.asked.filter((a) => a.includes('/subtitles')).length, 0);
   // SubDL writes the key into its addresses: it goes no further.
   assert.doesNotMatch(await readFile(join(dir, 'subtitles', 'list.json'), 'utf8') + JSON.stringify(added), /api_key|good/);
+  const gone = await (await post(at, { pick: found[2].id })).json();
+  assert.match(gone.error, /doesn't have it any more/);
+  assert.doesNotMatch(gone.error, /good/);
   usedUp = true;
   assert.match((await (await post(at, { pick: found[5].id })).json()).error, /used up/);
 });
