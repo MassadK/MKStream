@@ -51,4 +51,7 @@ TEST("a video says where its subtitles come from, and its small print") {
   CHECK(v.subtitles[1].source == data::SubtitleSource::Video && v.subtitles[1].picture);
   CHECK(v.subtitles[2].source == data::SubtitleSource::File);
   CHECK_EQ(v.stats[0].first + v.stats[0].second, std::string("Bitrate58.2 Mbps"));
+  std::string all;
+  for (const auto& [name, value] : data::with_newer({{"A", "1"}, {"B", "2"}, {"C", "3"}, {"D", "4"}}, data::read_rows(R"({"stats":[["B","5"],["C","6"],["E","7"]]})"))) all += name + value;
+  CHECK_EQ(all, std::string("A1B5C6E7D4"));
 }

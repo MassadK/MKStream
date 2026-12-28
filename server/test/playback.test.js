@@ -8,7 +8,7 @@ import { createApp } from '../app.js';
 import { captionsOf, createCaptions } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
 import { onlySoundOfMp4, plainMp4, subtitlesOfMp4 } from '../lib/mp4.js';
-import { bitrateText, statsOf } from '../lib/stats.js';
+import { bitrateText, sentAsItIs, sentByPlex, sentUpscaled, statsOf } from '../lib/stats.js';
 import { languagesOf, pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
 import { createSubtitleSearch } from '../lib/subtitle-search.js';
@@ -449,13 +449,31 @@ test('the look of subtitles is kept, and nonsense is left out', async () => {
 test('the small print of a video', () => {
   assert.deepEqual([bitrateText(58_214), bitrateText(640), bitrateText(undefined)], ['58.2 Mbps', '640 kbps', '']);
   const media = { videoResolution: '4k', videoCodec: 'hevc', width: 3840, height: 1600, container: 'mkv', bitrate: 58_214, Part: [{ size: 60e9, Stream: [{ streamType: 1, colorTrc: 'smpte2084', bitDepth: 10, frameRate: 23.976 }] }] };
-  assert.deepEqual(statsOf(media, { codec: 'truehd', channels: 8, language: 'English' }, true), [
+  assert.deepEqual(statsOf(media, { codec: 'truehd', channels: 8, language: 'English' }, [['Server', 'The PC']]), [
     ['Resolution', '3840 x 1600, 4K'], ['Picture', 'HEVC, 10 bit, 23.976 fps, HDR10'], ['Bitrate', '58.2 Mbps'], ['Sound', 'English TrueHD 7.1'],
-    ['Playing', 'Sound converted by Plex, picture as it is'], ['File', 'MKV, 60 GB'],
+    ['File', 'MKV, 60 GB'], ['Server', 'The PC'],
   ]);
   // With its Dolby Vision hidden, the TV gets what is under it.
   const vision = { Part: [{ Stream: [{ streamType: 1, DOVIPresent: true, colorTrc: 'smpte2084' }] }] };
-  assert.deepEqual([false, true].map((hidden) => statsOf(vision, undefined, false, hidden)[0]), [['Picture', 'Dolby Vision'], ['Picture', 'HDR10']]);
+  assert.deepEqual([false, true].map((hidden) => statsOf(vision, undefined, [], hidden)[0]), [['Picture', 'Dolby Vision'], ['Picture', 'HDR10']]);
   // A file Plex hasn't looked into.
-  assert.deepEqual(statsOf({}, undefined, false), [['Playing', 'The file as it is']]);
+  assert.deepEqual(statsOf({}, undefined, []), []);
+});
+
+test('the small print says what is converted, and by what', async () => {
+  const media = { videoCodec: 'h264', videoResolution: '1080', Part: [{ Stream: [{ streamType: 1, DOVIPresent: true, colorTrc: 'smpte2084' }] }] };
+  const sound = { codec: 'truehd', channels: 8 };
+  assert.deepEqual(sentAsItIs('Pi', media, { withoutVision: true }), [['Server', 'Pi'], ['Picture sent', 'As it is, without its Dolby Vision'], ['Sound sent', 'As it is']]);
+  assert.match(sentAsItIs('Pi', media, { repacked: true })[1]?.[1] ?? '', /repacked as MP4/);
+  const session = { videoDecision: 'transcode', audioDecision: 'transcode', sourceVideoCodec: 'hevc', videoCodec: 'h264', audioCodec: 'eac3', audioChannels: 6, speed: 0 };
+  assert.deepEqual(sentByPlex({ machine: 'Pi', sound, session }).slice(1), [['Picture sent', 'Converted, HEVC to H.264'], ['Sound sent', 'Converted, TrueHD 7.1 to Dolby Digital Plus 5.1'], ['Converted by', 'Pi, processor']]);
+  assert.equal(sentByPlex({ machine: 'Pi', sound, session: { ...session, transcodeHwDecoding: 'vaapi', transcodeHwEncoding: 'vaapi' } })[3]?.[1], 'Pi, picture on graphics hardware, sound on processor');
+  assert.equal(sentByPlex({ machine: 'Pi', sound, session: { ...session, audioDecision: 'copy', transcodeHwEncoding: 'vaapi' } })[3]?.[1], 'Pi, processor and graphics hardware');
+  assert.deepEqual(sentUpscaled('The PC', media, { codec: 'dca', channels: 6 }, false).slice(1), [['Picture sent', 'Converted, 1080p H.264 to 4K HEVC, upscaled'], ['Sound sent', 'Converted, DTS 5.1 to Dolby Digital Plus 5.1'], ['Converted by', 'The PC, picture on graphics card, sound on processor']]);
+
+  // Until the TV has begun, Plex has nothing to tell.
+  const { stats, path } = await get('/api/movies/102/play');
+  assert.deepEqual(stats.slice(-2), [['Sound sent', 'Converted, DTS 5.1 to Dolby Digital Plus'], ['Converted by', 'The PC']]);
+  await fetch(base + path);
+  assert.deepEqual((await get('/api/movies/102/sent')).stats, [['Server', 'The PC'], ['Picture sent', 'As it is'], ['Sound sent', 'Converted, DTS 5.1 to Dolby Digital Plus 5.1'], ['Converted by', 'The PC, processor, 6.2x speed']]);
 });

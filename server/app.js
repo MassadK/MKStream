@@ -141,6 +141,7 @@ export function createApp({
       if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return sendJson(res, 415, { error: 'only JSON' });
       sendJson(res, 200, await sites.set(await body(req)));
     }],
+    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/sent$/, async (_req, res, m, url, on) => sendJson(res, 200, { stats: await on.videosOf(m[1]).sent(m[2] ?? '', url.searchParams.has('upscaled')) })],
     ['GET', /^\/api\/subtitle-look$/, async (_req, res) => sendJson(res, 200, await subtitleLook.read())],
     ['POST', /^\/api\/subtitle-look$/, async (req, res) => sendJson(res, 200, await subtitleLook.change(await body(req)))],
     ['POST', /^\/api\/(movies|shows)\/(\d+)\/(trueHd|dolbyVision)$/, async (req, res, m, _url, on) => {

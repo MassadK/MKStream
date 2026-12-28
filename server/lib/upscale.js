@@ -48,7 +48,8 @@ export const ENCODERS = {
   hevc_qsv: ['-preset', 'faster', ...BITS, '-forced_idr', '1', '-bf', '0'],
 };
 /** Sound the TV plays from a stream as it is. */
-const PASSED_ON = new Set(['aac', 'ac3', 'eac3']);
+/** Sound the TV plays, which goes on as it is. */
+export const PASSED_ON = new Set(['aac', 'ac3', 'eac3']);
 
 const problem = (/** @type {string} */ message, /** @type {number} */ status) => Object.assign(new Error(message), { status });
 

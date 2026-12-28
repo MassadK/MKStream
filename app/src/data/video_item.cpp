@@ -1,5 +1,7 @@
 #include "data/video_item.h"
 
+#include <algorithm>
+
 #include "data/json.h"
 
 namespace data {
@@ -13,6 +15,12 @@ std::vector<SubtitleTrack> read_tracks(json::Value subs) {
     all.push_back({s["path"].str(), s["label"].str(), s["preferred"].boolean(), from == "video" ? SubtitleSource::Video : from == "internet" ? SubtitleSource::Internet : SubtitleSource::File, s["picture"].boolean()});
   }
   return all;
+}
+
+Rows rows_of(json::Value said) {
+  Rows rows;
+  for (size_t i = 0; i < said.size(); ++i) rows.emplace_back(said.at(i).at(0).str(), said.at(i).at(1).str());
+  return rows;
 }
 
 }  // namespace
@@ -34,8 +42,7 @@ VideoItem read_video_item(std::string_view text) {
   v.languages = read_languages(r["languages"]);
   v.subtitle_search = r["subtitleSearch"].str();
   v.hdr = r["hdr"].boolean();
-  const auto stats = r["stats"];
-  for (size_t i = 0; i < stats.size(); ++i) v.stats.emplace_back(stats.at(i).at(0).str(), stats.at(i).at(1).str());
+  v.stats = rows_of(r["stats"]);
   v.intro_from_ms = r["intro"]["fromMs"].integer();
   v.intro_to_ms = r["intro"]["toMs"].integer();
   v.credits_ms = r["creditsMs"].integer();
@@ -58,6 +65,20 @@ SubtitleFinds read_subtitle_finds(std::string_view text) {
 SubtitleAdded read_subtitle_added(std::string_view text) {
   const auto doc = json::Doc::parse(text);
   return {read_tracks(doc.root()["subtitles"]), doc.root()["chosen"].str()};
+}
+
+Rows read_rows(std::string_view text) {
+  const auto doc = json::Doc::parse(text);
+  return rows_of(doc.root()["stats"]);
+}
+
+Rows with_newer(Rows rows, const Rows& newer) {
+  if (newer.empty()) return rows;
+  const auto replaced = [&](const auto& row) { return std::ranges::any_of(newer, [&](const auto& n) { return n.first == row.first; }); };
+  const auto at = std::ranges::find_if(rows, replaced) - rows.begin();
+  std::erase_if(rows, replaced);
+  rows.insert(rows.begin() + at, newer.begin(), newer.end());
+  return rows;
 }
 
 }  // namespace data

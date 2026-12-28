@@ -78,6 +78,13 @@ export function createStreams({ plex }) {
       await plex.relay(req, res, `${AT}/${piece}`);
     },
 
+    /** What Plex says of its converting, null when it converts nothing for this video or doesn't say. @param {string} video @returns {Promise<Record<string, any> | null>} */
+    async converting(video) {
+      const id = now?.of.startsWith(`${video}/`) ? now.id : '';
+      const all = id ? await plex.get('/transcode/sessions').catch(() => null) : null;
+      return (all?.TranscodeSession ?? []).find((/** @type {Record<string, any>} */ s) => String(s.key).split('/').at(-1) === id) ?? null;
+    },
+
     stop,
   };
 }

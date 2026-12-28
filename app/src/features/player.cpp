@@ -30,6 +30,7 @@ constexpr float kNextMs = 10'000;  // the next episode starts this long after it
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
 constexpr float kBarY = 808, kBarH = 10;
 constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitleBottomMoving = 960;
+constexpr float kSentAgainMs = 3000;
 constexpr float kStatsRight = 1896, kStatsBottom = 1056, kStatsBottomControls = 780, kStatsBottomMoving = 960;
 }  // namespace
 
@@ -394,17 +395,32 @@ void PlayerScreen::draw_beside_panel(ui::Ctx& c) {
     ui::subtitle(c, t.label.starts_with("Arabic") ? "هكذا تظهر الترجمة" : "This is how subtitles look", place, look_.font, look_.ink(item_.hdr));
 }
 
-std::vector<std::pair<std::string, std::string>> PlayerScreen::stats() const {
-  auto rows = item_.stats;
+data::Rows PlayerScreen::stats() const {
+  auto rows = data::with_newer(item_.stats, sent_);
   const auto& v = svc_.video;
-  // The rest is about the file: this says what the TV gets instead.
-  if (up_ == Up::On)
-    for (auto& [name, value] : rows)
-      if (name == "Playing") value = "Upscaled to 4K on the PC, about 25 Mbps";
   if (v.seen_width() > 0) rows.emplace_back("On the TV", std::to_string(v.seen_width()) + " x " + std::to_string(v.seen_height()));
   rows.emplace_back("Subtitles", track_ < 0 ? "Off" : item_.subtitles[static_cast<size_t>(track_)].label);
   rows.emplace_back("Player", v.buffering() ? "Loading" : v.state());
   return rows;
+}
+
+void PlayerScreen::follow_sent(float now) {
+  const bool upscaled = up_ == Up::On;
+  std::string from;
+  // Without converting, what came with the video holds. An extra has no place that is kept, and is never converted.
+  if (!item_.progress.empty() && (upscaled || item_.path.ends_with(".m3u8"))) from = item_.progress.substr(0, item_.progress.rfind('/')) + (upscaled ? "/sent?upscaled=1" : "/sent");
+  if (from != sent_from_) {
+    sent_from_ = from;
+    sent_.clear();
+    sent_again_at_ = now;
+  }
+  if (!stats_ || from.empty() || asking_sent_ || now < sent_again_at_) return;
+  asking_sent_ = true;
+  app::request<data::Rows>(svc_, alive_, {.path = from}, data::read_rows, [this, from](data::Rows rows, const std::string& problem) {
+    asking_sent_ = false;
+    sent_again_at_ = last_ms_ + kSentAgainMs;
+    if (from == sent_from_ && problem.empty()) sent_ = std::move(rows);
+  });
 }
 
 void PlayerScreen::save_look() {
@@ -450,6 +466,7 @@ void PlayerScreen::update(ui::Ctx& c) {
   if (!cues_done_ && !asking_cues_ && c.now_ms >= cues_again_at_) ask_cues();
   if (controls_ && c.now_ms - shown_at_ > kHideMs) controls_ = false;
   follow_upscale(c.now_ms);
+  follow_sent(c.now_ms);
   follow_episode(c);
 }
 

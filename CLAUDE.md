@@ -42,7 +42,8 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   has neither language. Plex drops a fetched one when another is chosen in Plex's own apps. Plex writes a language in its own words: go by `languageOf`.
 - How subtitles look (colour, font, and a brightness of its own for HDR) is one choice for every video:
   `lib/subtitle-look.js` on the PC, `data/subtitle_look` in the app, changed in `features/subtitle_panel`.
-- The player's small print is `lib/stats.js` (what Plex knows of the file) and what the TV's player says (`PlayerScreen::stats`).
+- The player's small print is `lib/stats.js` (what Plex knows of the file, what the TV is sent and what converts it) and what the TV's player says
+  (`PlayerScreen::stats`). While something is converted, it asks `…/sent` every few seconds: Plex tells in `/transcode/sessions` whether graphics hardware helps.
 - Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
   (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
   so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
