@@ -21,12 +21,17 @@ const MOST = 20;
 const WAIT_MS = 8000;
 const LOOK_AGAIN_MS = 700;
 const KEEP = 400;
+/** What a site answered is good for a day: its free searches are counted. */
+const ANSWER_MS = 24 * 60 * 60_000;
 
 /** Plex's own line fails for everybody at times: what to do then. */
 const SET_UP = 'On the PC, localhost:48190/subtitles sets up another site.';
 
 /** The words of a release's name. @param {string} name */
 const wordsOf = (name) => new Set(name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1));
+
+/** Made for an advert of it, not for it. */
+const ADVERT = /\b(trailer|teaser|promo)\b/i;
 
 /** What tells one release from another: the title and the year, or the episode, before it are the same for all. @param {string} release */
 const versionOf = (release) => release.replace(/^.*?\b((19|20)\d\d|s\d+e\d+)\b[ ._)\]-]*(?=\w)/i, '');
@@ -83,8 +88,25 @@ export function createSubtitleSearch({ plex, sites, saved }) {
     };
   }
 
-  /** From the sites. @param {string} video @param {Json} item @param {Json} media @param {import('./subtitle-sites.js').Site[]} asked */
-  async function findAtSites(video, item, media, asked) {
+  /** What each site answered, gone with the site when its key changes. @type {WeakMap<object, Map<string, { at: number, offers: import('./subtitle-sites.js').Offer[] }>>} */
+  const answers = new WeakMap();
+
+  /** Asks a site, unless it answered the same question lately. @param {import('./subtitle-sites.js').Site} site @param {About} about @param {'ar' | 'en'} language @param {boolean} again ask it all the same */
+  async function offersOf(site, about, language, again) {
+    const its = answers.get(site) ?? new Map();
+    answers.set(site, its);
+    const question = JSON.stringify([about, language]);
+    const known = its.get(question);
+    if (known && !again && Date.now() - known.at < ANSWER_MS) return known.offers;
+    const offers = await site.find(about, language);
+    its.delete(question);
+    its.set(question, { at: Date.now(), offers });
+    if (its.size > KEEP) its.delete(its.keys().next().value);
+    return offers;
+  }
+
+  /** From the sites. @param {string} video @param {Json} item @param {Json} media @param {import('./subtitle-sites.js').Site[]} asked @param {boolean} again */
+  async function findAtSites(video, item, media, asked, again) {
     const about = await aboutOf(item, media);
     const have = new Set(streams(media, 3).map((s) => s.sourceKey).filter(Boolean));
     const file = String(media.Part[0].file ?? '').replace(/^.*[\\/]/, '').replace(/\.\w{2,4}$/, '');
@@ -92,21 +114,27 @@ export function createSubtitleSearch({ plex, sites, saved }) {
     const close = (/** @type {string} */ release) => [...wordsOf(release)].filter((w) => words.has(w)).length;
     /** @type {Map<string, string>} */
     const problems = new Map();
-    const lists = await Promise.all(LANGUAGES.map(async ([code, language]) => {
-      const answers = await Promise.all(asked.map((site) => site.find(about, code).then(
+    const ranked = await Promise.all(LANGUAGES.map(async ([code, language]) => {
+      const offered = await Promise.all(asked.map((site) => offersOf(site, about, code, again).then(
         (offers) => offers.map((offer) => ({ site, offer })),
         (e) => (problems.set(site.name, e.message), []),
       )));
-      return answers.flat()
-        .filter(({ site, offer }) => !have.has(`${site.name}:${offer.ref}`))
+      return offered.flat()
+        .filter(({ site, offer }) => !have.has(`${site.name}:${offer.ref}`) && (!ADVERT.test(offer.release.replaceAll('_', ' ')) || ADVERT.test(about.title)))
         .map((x) => ({ ...x, sure: x.offer.exact || (file !== '' && x.offer.release.toLowerCase() === file.toLowerCase()), kind: kindOf({ ...x.offer, title: x.offer.release }), close: close(x.offer.release) }))
         // Those made for this very file, then what people wrote, the full ones, the nearest version, what most people took.
         .sort((x, y) => Number(y.sure) - Number(x.sure) || Number(x.offer.rough) - Number(y.offer.rough) || Number(!!x.kind) - Number(!!y.kind) || y.close - x.close || y.offer.score - x.offer.score)
-        .slice(0, MOST)
-        .map(({ site, offer, sure, kind }) => keep({ video, language: code, from: { site, about, offer } }, { label: [language, kind, offer.rough ? 'machine translation' : ''].filter(Boolean).join(', '), site: site.name, release: versionOf(offer.release), sure }));
+        .map((x) => ({ ...x, code, language }));
     }));
+    const shown = asked.flatMap((site) => {
+      const [arabic = [], english = []] = ranked.map((list) => list.filter((x) => x.site === site));
+      // Arabic first, but never so much of it that no English can be picked.
+      const first = arabic.slice(0, site.most - Math.min(english.length, Math.floor(site.most / 5)));
+      return [...first, ...english.slice(0, site.most - first.length)];
+    });
+    const list = ranked.flat().filter((x) => shown.includes(x)).map(({ site, offer, sure, kind, code, language }) => keep({ video, language: code, from: { site, about, offer } }, { label: [language, kind, offer.rough ? 'machine translation' : ''].filter(Boolean).join(', '), site: site.name, release: versionOf(offer.release), sure }));
     if (problems.size === asked.length) throw problem([...problems.values()].join(' '), 502);
-    return { found: lists.flat(), note: [...problems.values()].join(' ') };
+    return { found: list, note: [...problems.values()].join(' ') };
   }
 
   /** From Plex. @param {string} video @param {Json} media */
@@ -157,11 +185,11 @@ export function createSubtitleSearch({ plex, sites, saved }) {
   }
 
   return {
-    /** @param {string} video @param {Look} look @returns {Promise<{ found: Found[], note: string }>} note: what went wrong for a site or a language */
-    async find(video, look) {
+    /** @param {string} video @param {Look} look @param {boolean} [again] past what the sites said lately @returns {Promise<{ found: Found[], note: string }>} note: what went wrong for a site or a language */
+    async find(video, look, again = false) {
       const { item, media } = await look(false);
       const asked = await sites.ready();
-      return asked.length ? findAtSites(video, item, media, asked) : findAtPlex(video, media);
+      return asked.length ? findAtSites(video, item, media, asked, again) : findAtPlex(video, media);
     },
 
     /** Gets one. @param {string} video @param {string} id @param {Look} look @returns {Promise<{ media: Json, track: string }>} track: its number among the video's own */

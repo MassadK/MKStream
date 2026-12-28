@@ -142,7 +142,7 @@ export function createApp({
       if (!bytes) return sendJson(res, 404, { error: 'no such picture' });
       sendPicture(res, bytes);
     }],
-    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (_req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).findSubtitles(m[2] ?? ''))],
+    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (_req, res, m, url, on) => sendJson(res, 200, await on.videosOf(m[1]).findSubtitles(m[2] ?? '', url.searchParams.has('again')))],
     ['POST', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).getSubtitles(m[2] ?? '', String((await body(req)).pick ?? '')))],
     // The page where the owner types the keys for the sites, on the PC or a phone at home.
     ['GET', /^\/subtitles$/, (req, res) => sendFile(req, res, join(import.meta.dirname, 'pages', 'subtitles.html'), undefined, 'text/html; charset=utf-8')],

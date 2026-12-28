@@ -157,8 +157,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   return {
     setWatched,
 
-    /** Subtitles for it on the internet. @param {string} id */
-    findSubtitles: (id) => search.find(id, playing(id)),
+    /** Subtitles for it on the internet. @param {string} id @param {boolean} [again] ask the sites anew */
+    findSubtitles: (id, again) => search.find(id, playing(id), again),
 
     /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
     async getSubtitles(id, pick) {

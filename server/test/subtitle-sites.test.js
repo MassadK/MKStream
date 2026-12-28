@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { deflateRawSync } from 'node:zlib';
 import { createApp } from '../app.js';
+import { createSubtitleSearch } from '../lib/subtitle-search.js';
 import { fingerprint } from '../lib/fingerprint.js';
 import { isEpisode } from '../lib/subdl.js';
 import { createSubtitleSites } from '../lib/subtitle-sites.js';
@@ -59,8 +60,9 @@ const fetchSite = async (/** @type {URL} */ url, /** @type {any} */ { method = '
   if (url.host === 'api.subdl.com') {
     if (q.get('api_key') !== 'good') return say({ status: false, error: 'api_key is not valid' }, 403);
     if (q.get('type') === 'tv') return say({ status: true, subtitles: [{ release_name: 'Whole.Season', url: '/subtitle/season.zip?api_key=good', hi: false, episode: null, episode_end: 0 }, { release_name: 'Later', url: '/subtitle/l.zip', episode_from: 3, episode_end: 6 }, { release_name: 'Other', url: '/subtitle/o.zip', episode: 1 }] });
-    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip?api_key=good' }, { release_name: 'Film.HDRip', url: '/subtitle/c.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
+    return say(q.get('languages') === 'AR' ? { status: true, subtitles: [{ release_name: 'Film.WEB-DL', url: '/subtitle/a.zip?api_key=good' }, { release_name: 'Film.HDRip', url: '/subtitle/gone.zip' }, { release_name: 'Film_TRAILER_2', url: '/subtitle/t.zip' }, { release_name: 'Film.CAM', url: 'https://elsewhere.test/b.zip' }] } : { status: false, error: "can't find movie or tv" });
   }
+  if (url.pathname === '/subtitle/gone.zip' || (url.pathname === '/subtitle/a.zip' && q.get('api_key') !== 'good')) return say({}, 404);
   if (url.host === 'dl.subdl.com') return new Response(zipOf(url.pathname.endsWith('season.zip') ? [['readme.txt', srt('no')], ['Show.S01E02.srt', srt('second')], ['Show.S01E01.srt', srt('first')]] : [['x/film.srt', srt('مرحبا')]]));
   if (url.pathname.endsWith('/login')) return JSON.parse(body).password === 'right' ? say({ token: 'signed', base_url: 'vip-api.opensubtitles.com' }) : say({}, 401);
   if (headers['Api-Key'] !== 'key2' && url.host.endsWith('opensubtitles.com') && url.host !== 'www.opensubtitles.com') return say({}, 403);
@@ -124,10 +126,18 @@ test('both sites stand in one list, Arabic first, and a picked one joins the vid
   // They are still there later, aren't offered again, and Plex was told nothing.
   assert.equal((await get('/api/movies/102/play')).subtitles.length, 2);
   assert.equal((await get('/api/movies/101/play')).subtitles.length, 3);
+  // The sites aren't asked twice for the same, unless the owner wants it.
+  const before = asked.length;
   assert.equal((await get(at)).found.length, 4);
+  assert.equal(asked.length, before);
+  await get(`${at}?again=1`);
+  assert.equal(asked.length, before + 4);
   assert.equal(plex.asked.filter((a) => a.includes('/subtitles')).length, 0);
   // SubDL writes the key into its addresses: it goes no further.
   assert.doesNotMatch(await readFile(join(dir, 'subtitles', 'list.json'), 'utf8') + JSON.stringify(added), /api_key|good/);
+  const gone = await (await post(at, { pick: found[2].id })).json();
+  assert.match(gone.error, /doesn't have it any more/);
+  assert.doesNotMatch(gone.error, /good/);
   usedUp = true;
   assert.match((await (await post(at, { pick: found[5].id })).json()).error, /used up/);
 });
@@ -145,6 +155,22 @@ test("an episode is asked for by its show, and taken out of a whole season's fil
   assert.deepEqual([q?.get('season_number'), q?.get('episode_number'), q?.get('query')], ['1', '2', String(show?.title).toLowerCase()]);
   const { chosen } = await (await post(at, { pick: pick.id })).json();
   assert.equal((await get(chosen)).cues[0].t, 'second');
+});
+
+test('a search shows ten from one site and five from the other, with English among them', async () => {
+  const site = (/** @type {string} */ name, /** @type {number} */ most, /** @type {Record<string, number>} */ has) => ({
+    name, most, check: async () => {}, get: async () => ({ bytes: srt('x'), codec: 'srt' }),
+    find: async (/** @type {any} */ _about, /** @type {string} */ language) => Array.from({ length: has[language] ?? 0 }, (_, i) => ({ ref: `${language}${i}`, release: `R${i}`, hearingImpaired: false, forced: false, rough: false, exact: false, score: 100 - i })),
+  });
+  const look = async () => ({ item: { type: 'movie', title: 'Film' }, media: { Part: [{ Stream: [] }] } });
+  const count = async (/** @type {Record<string, number>} */ a, /** @type {Record<string, number>} */ b) => {
+    const search = createSubtitleSearch({ plex: /** @type {any} */ ({ file: () => join(dir, 'none') }), sites: { ready: async () => [site('A', 10, a), site('B', 5, b)] }, saved: { add: async () => '' } });
+    const { found } = await search.find('1', look);
+    return ['A', 'B'].flatMap((s) => ['Arabic', 'English'].map((l) => found.filter((f) => f.site === s && f.label === l).length));
+  };
+  assert.deepEqual(await count({ ar: 20, en: 30 }, { ar: 9, en: 9 }), [8, 2, 4, 1]);
+  assert.deepEqual(await count({ ar: 3, en: 30 }, { ar: 0, en: 9 }), [3, 7, 0, 5]);
+  assert.deepEqual(await count({ ar: 20, en: 0 }, { ar: 1, en: 1 }), [10, 0, 1, 1]);
 });
 
 test('a site can be removed, with its password, and the other goes on', async () => {
