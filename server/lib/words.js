@@ -3,6 +3,7 @@
 /** @typedef {Record<string, any>} Json */
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const RESOLUTIONS = { '8k': 8, '4k': 7, 2160: 7, 1440: 6, 1080: 5, 720: 4, 576: 3, 480: 2, sd: 1 };
 const PICTURE_CODECS = { hevc: 'HEVC', h264: 'H.264', av1: 'AV1', vc1: 'VC-1', mpeg2video: 'MPEG-2', mpeg4: 'MPEG-4', vp9: 'VP9' };
 
@@ -20,6 +21,16 @@ export const sizeText = (bytes) => (bytes >= 10e9 ? `${Math.round(bytes / 1e9)} 
 export function dateText(at) {
   const d = new Date(at * 1000);
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/** A day of the last month: "today", "yesterday", "Friday", "12 Dec". @param {number} at Plex's time (seconds) @param {number} now ms */
+export function agoText(at, now) {
+  const [then, today] = [new Date(at * 1000), new Date(now)];
+  const midnight = (/** @type {Date} */ d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((midnight(today) - midnight(then)) / 86_400_000);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return days < 7 ? /** @type {string} */ (DAYS[then.getDay()]) : `${then.getDate()} ${/** @type {string} */ (MONTHS[then.getMonth()]).slice(0, 3)}`;
 }
 
 /** "Once, in March 2025", "3 times, last in June 2026", "Not yet". @param {number} times @param {number} lastAt */
@@ -83,20 +94,4 @@ export function imdbScore(item) {
   const isImdb = (/** @type {unknown} */ image) => String(image ?? '').startsWith('imdb://');
   const value = (item.Rating ?? []).find((/** @type {Json} */ r) => isImdb(r.image))?.value ?? (isImdb(item.audienceRatingImage) ? item.audienceRating : isImdb(item.ratingImage) ? item.rating : 0);
   return Number(value) > 0 ? Number(value).toFixed(1) : '';
-}
-
-/** Every score Plex has: "IMDb 7.7", "Rotten Tomatoes 88% (critics)". @param {Json} item */
-export function scores(item) {
-  const one = (/** @type {string} */ image, /** @type {number} */ value, /** @type {string} */ who) => {
-    const name = image.split('://')[0];
-    if (name === 'rottentomatoes') return `Rotten Tomatoes ${Math.round(value * 10)}% (${who === 'critic' ? 'critics' : 'audience'})`;
-    if (name === 'themoviedb') return `TMDB ${Math.round(value * 10)}%`;
-    return name === 'imdb' ? `IMDb ${value.toFixed(1)}` : '';
-  };
-  const list = (item.Rating ?? []).map((/** @type {Json} */ r) => one(String(r.image ?? ''), Number(r.value), String(r.type)));
-  if (!list.length) {
-    if (item.rating) list.push(one(String(item.ratingImage ?? ''), Number(item.rating), 'critic'));
-    if (item.audienceRating) list.push(one(String(item.audienceRatingImage ?? ''), Number(item.audienceRating), 'audience'));
-  }
-  return [...new Set(list.filter(Boolean))];
 }

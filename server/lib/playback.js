@@ -7,7 +7,7 @@ import { bestMedia, resolutionText, streams } from './words.js';
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
-const LIBRARY = 'com.plexapp.plugins.library';
+export const LIBRARY = 'com.plexapp.plugins.library';
 /** Sound LG's player leaves silent. */
 const SILENT = new Set(['dca', 'dca-ma', 'dts', 'truehd']);
 /** Subtitle files that can be read as they are; tracks inside the video come later. */

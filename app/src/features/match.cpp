@@ -27,11 +27,13 @@ std::string with_year(const data::Match& m) { return m.name + (m.year.empty() ? 
 
 MatchPanel::MatchPanel(app::Services& svc, data::MovieCard movie, std::string file_name) : svc_(svc), movie_(std::move(movie)), file_name_(std::move(file_name)) { look(""); }
 
+std::string MatchPanel::api() const { return (movie_.series ? "/api/shows/" : "/api/movies/") + movie_.id; }
+
 void MatchPanel::look(const std::string& name) {
   step_ = Step::Looking;
   typed_ = name;
   problem_.clear();
-  app::request<std::vector<data::Match>>(svc_, alive_, {"/api/movies/" + movie_.id + "/matches" + (name.empty() ? "" : "?name=" + http::encode(name))}, data::read_matches,
+  app::request<std::vector<data::Match>>(svc_, alive_, {api() + "/matches" + (name.empty() ? "" : "?name=" + http::encode(name))}, data::read_matches,
                                          [this](std::vector<data::Match> found, const std::string& problem) {
                                            found_ = std::move(found);
                                            problem_ = problem;
@@ -45,7 +47,7 @@ void MatchPanel::look(const std::string& name) {
 void MatchPanel::apply() {
   step_ = Step::Working;
   const auto& m = found_[row_ - 1];
-  app::Ask ask{"/api/movies/" + movie_.id + "/match", "{\"guid\":" + json::quote(m.guid) + ",\"name\":" + json::quote(m.name) + "}", true, 60'000};
+  app::Ask ask{api() + "/match", "{\"guid\":" + json::quote(m.guid) + ",\"name\":" + json::quote(m.name) + "}", true, 60'000};
   app::request<Done>(svc_, alive_, std::move(ask), read_done, [this, title = with_year(m)](Done d, const std::string& problem) {
     if (!problem.empty()) {
       problem_ = problem;
@@ -91,7 +93,7 @@ void MatchPanel::draw(ui::Ctx& c) {
   if (step_ == Step::Looking || !problem_.empty() || found_.empty()) {
     const gfx::TextStyle st{Font::Regular, 25, kSoft, 39};
     float y = kTop + kFirstH + 40;
-    for (const auto& l : c.text.wrap(st, kInner, step_ == Step::Looking ? "Asking Plex which movies it could be…" : !problem_.empty() ? problem_ : "Plex found nothing. Try another name, with the year after it if you know it.")) {
+    for (const auto& l : c.text.wrap(st, kInner, step_ == Step::Looking ? "Asking Plex what it could be…" : !problem_.empty() ? problem_ : "Plex found nothing. Try another name, with the year after it if you know it.")) {
       c.text.draw(c.r, st, x, y, l);
       y += 39;
     }
@@ -135,7 +137,7 @@ void MatchPanel::draw_sure(ui::Ctx& c, float x) {
   y = 630;
   const gfx::TextStyle st{Font::Regular, 25, kWhite, 39};
   const std::string text = step_ == Step::Working ? "Plex is changing it and fetching the new details. This can take a few seconds…"
-                                                  : "Is this the right movie? Plex will change its name, poster and details on all your devices. The file itself stays as it is.";
+                                                  : "Is this the right one? Plex will change its name, poster and details on all your devices. The files themselves stay as they are.";
   for (const auto& l : c.text.wrap(st, kInner, text)) {
     c.text.draw(c.r, st, x, y, l);
     y += 39;
@@ -151,7 +153,7 @@ app::Outcome MatchPanel::press() {
     if (answer_ == 0) apply();
     else step_ = Step::List;
   } else if (step_ == Step::List && row_ == 0) {
-    out.open = std::make_unique<Keyboard>("The movie's name, with its year if you know it", typed_.empty() ? movie_.title : typed_, [this](const std::string& text) {
+    out.open = std::make_unique<Keyboard>("The name, with its year if you know it", typed_.empty() ? movie_.title : typed_, [this](const std::string& text) {
       if (!text.empty()) look(text);
     });
   } else if (step_ == Step::List) {

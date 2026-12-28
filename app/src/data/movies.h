@@ -1,4 +1,5 @@
-// Movies as the PC describes them: cards for rows and lists, the filters, one movie's page, and Plex's matches.
+// Titles as the PC describes them: cards for rows and lists, the filters, one movie's page, and Plex's matches. A show's
+// own page is in shows.h.
 #pragma once
 
 #include <cstdint>
@@ -9,6 +10,20 @@
 
 namespace data {
 
+// The three sections that list titles. Anime has shows and movies.
+enum class Kind { Movies, Shows, Anime };
+
+// What a section is called, and where the PC has it.
+struct KindWords {
+  const char* api;                // "/api/shows"
+  const char *name, *all;         // "TV shows", "All shows"
+  const char *one, *many;         // "show", "shows"
+  const char *getting, *nothing;  // while it loads, and when it is empty
+};
+const KindWords& words(Kind k);
+// "1 show", "1,284 shows"
+std::string counted(Kind k, int n);
+
 // Picture addresses ("" for none) take the size wanted: see sized().
 struct MovieCard {
   std::string id, title, year, rating, about;
@@ -16,6 +31,8 @@ struct MovieCard {
   std::string poster, art, logo;
   bool watched = false;
   float progress = 0;  // 0 to 1, 0 = not started
+  bool series = false;     // a show: it opens on the show's page
+  std::string note = {};   // under the poster instead of the year and score: "S3 E8, today"
 };
 
 struct MovieRow {
@@ -25,7 +42,6 @@ struct MovieRow {
 
 struct MovieRows {
   int total = 0;
-  std::vector<std::string> genres;
   std::vector<MovieRow> rows;
 };
 
@@ -45,6 +61,7 @@ struct MovieFilters {
 
 // What the full list is sorted and filtered by. Several genres, decades or qualities: any of them.
 struct MovieChoice {
+  Kind kind = Kind::Movies;
   std::string sort = "new";
   std::vector<std::string> genres = {}, decades = {}, qualities = {};
   std::string watched = {};  // "", "yes" or "no"
@@ -62,15 +79,20 @@ struct Extra {
   std::string id, title, length, picture;
 };
 
-struct MoviePage {
+// What the pages of a movie and of a show both have.
+struct TitlePage {
   MovieCard card;
   std::string summary, tagline, age, file_name, trailer;  // trailer: its number among the extras, "" for none
-  int64_t resume_ms = 0, duration_ms = 0;
-  std::vector<std::string> directors, scores, genres;
+  bool anime = false;
+  std::vector<std::string> genres;
   std::vector<Person> cast;
   std::vector<Extra> extras;
+};
+
+struct MoviePage : TitlePage {
+  int64_t resume_ms = 0, duration_ms = 0;
+  std::vector<std::string> directors;
   std::vector<std::pair<std::string, std::string>> file;  // "Picture", "4K, HDR10, HEVC"
-  std::vector<MovieCard> similar;
   MovieRow collection;  // no items for none
 };
 

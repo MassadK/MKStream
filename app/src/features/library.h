@@ -1,4 +1,4 @@
-// Every movie in a grid, sorted and filtered; or every movie with one person in it.
+// Every title of a section in a grid, sorted and filtered; or every one with one person in it.
 #pragma once
 
 #include <string>
@@ -24,7 +24,7 @@ class LibraryScreen : public app::Screen {
   void back_on_top() override { load(); }
 
  private:
-  static constexpr size_t kChips = 5;
+  static constexpr size_t kChips = 5, kQuality = 3;
   std::string chip_text(size_t i) const;
   app::Outcome open_filter(size_t chip);
   app::Outcome open_selected();
@@ -47,7 +47,7 @@ class LibraryScreen : public app::Screen {
   size_t focus_ = 0, top_row_ = 0;
   ui::Scroll scroll_;
   data::MovieCard head_;
-  ui::Backdrop backdrop_;
+  ui::Backdrop backdrop_{620};
   data::Alive alive_;
 };
 

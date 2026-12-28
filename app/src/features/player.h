@@ -1,6 +1,9 @@
-// The player: the TV plays the video on its own layer, this draws the controls and the subtitles over it.
+// The player: the TV plays the video on its own layer, this draws the controls and the subtitles over it. An episode
+// also has "Skip intro", and goes on with the next one.
 #pragma once
 
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "app/screen.h"
@@ -32,6 +35,12 @@ class PlayerScreen : public app::Screen {
   std::string label(Btn b) const;
 
   void start(int64_t at_ms);
+  // The next episode in place of this one: the TV has one video at a time, so the player stays and changes what it plays.
+  void go_on(data::VideoItem next);
+  void follow_episode(ui::Ctx& c);  // shows the next episode when the credits begin, and counts down
+  bool intro_shown() const;
+  app::Outcome press_next();
+  app::Outcome next_input(const platform::Input& in);
   app::Outcome press(Btn b, ui::Ctx& c);
   void toggle_play();
   void show(ui::Ctx& c);
@@ -47,6 +56,8 @@ class PlayerScreen : public app::Screen {
 
   void draw_controls(ui::Ctx& c);
   void draw_moving_line(ui::Ctx& c);
+  void draw_intro(ui::Ctx& c);
+  void draw_next(ui::Ctx& c);
 
   app::Services& svc_;
   data::VideoItem item_;
@@ -66,6 +77,19 @@ class PlayerScreen : public app::Screen {
   int64_t step_ = 0;
   int streak_ = 0, way_ = 0;
   float last_nudge_ = -1e9f;
+
+  bool intro_left_ = false;    // Back was pressed on "Skip intro"
+  ui::Rect intro_{};
+
+  // The next episode's picture and countdown over the credits. Left alone, it comes back when the video ends.
+  enum class Next { Not, Shown, Left };
+  Next next_ = Next::Not;
+  float next_wait_ = 0;        // how long it still waits
+  int next_answer_ = 0;        // 0 play now, 1 the credits (or not now)
+  ui::Rect next_answers_[2]{};
+  bool next_asked_ = false, next_wanted_ = false;
+  std::optional<data::VideoItem> next_video_;  // once the PC described it
+  std::string next_problem_;
 
   data::Alive alive_;
 };

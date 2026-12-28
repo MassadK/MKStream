@@ -94,7 +94,7 @@ bool is_arrow(Action a) { return a == Action::Up || a == Action::Down || a == Ac
 
 // Before the PC is found: the name, and what is happening.
 void draw_waiting(ui::Ctx& c, const std::string& status) {
-  c.text.draw_centered(c.r, {Font::SemiBold, 84, kWhite}, kScreenW / 2, 430, "MKStream");
+  ui::app_name(c, (kScreenW - ui::app_name_width(100)) / 2, 440, 100);
   c.text.draw_centered(c.r, {Font::Regular, 27, kMuted}, kScreenW / 2, 570, status);
 }
 

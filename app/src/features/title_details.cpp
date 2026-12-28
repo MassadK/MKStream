@@ -1,4 +1,4 @@
-#include "features/movie_details.h"
+#include "features/title_details.h"
 
 #include "app/request.h"
 #include "features/match.h"
@@ -11,14 +11,15 @@ using platform::Action;
 namespace {
 constexpr float kW = 700, kInner = kW - 2 * kPanelPad;
 constexpr float kBottom = 1030;
-ui::Rect row(int i) { return {kScreenW - kW + kPanelPad - 22, 149 + static_cast<float>(i) * 66, kInner + 44, 62}; }
+ui::Rect row(size_t i) { return {kScreenW - kW + kPanelPad - 22, 149 + static_cast<float>(i) * 66, kInner + 44, 62}; }
 }  // namespace
 
-void MovieDetails::draw(ui::Ctx& c) {
+void TitleDetails::draw(ui::Ctx& c) {
   const float x = ui::side_panel(c, kW, page_.card.title);
-  ui::panel_row(c, row(0), page_.card.watched ? "Mark as not watched" : "Mark as watched", "", page_.card.watched, row_ == 0);
-  ui::panel_row(c, row(1), "Fix match", "Wrong movie?", false, row_ == 1);
-  float y = row(1).y + 62 + 26;
+  for (size_t i = 0; i < changes_.size(); ++i) ui::panel_row(c, row(i), changes_[i].name, "", changes_[i].chosen, row_ == i);
+  const size_t match = changes_.size();
+  ui::panel_row(c, row(match), "Fix match", page_.card.series ? "Wrong show?" : "Wrong movie?", false, row_ == match);
+  float y = row(match).y + 62 + 26;
   const auto put = [&](const gfx::TextStyle& st, const std::string& text, float after) {
     if (text.empty()) return;
     const auto lines = c.text.wrap(st, kInner, text);
@@ -28,8 +29,6 @@ void MovieDetails::draw(ui::Ctx& c) {
     }
     y += after;
   };
-  for (const auto& s : page_.scores) put({Font::Medium, 24, kWhite, 37}, s, 0);
-  if (!page_.scores.empty()) y += 16;
   std::string line = page_.age;
   for (const auto& g : page_.genres) line += (line.empty() ? "" : ", ") + g;
   put({Font::Regular, 23, kMuted, 35}, line, 16);
@@ -37,24 +36,23 @@ void MovieDetails::draw(ui::Ctx& c) {
   put({Font::Regular, 24, kSoft, 37}, page_.summary, 0);
 }
 
-app::Outcome MovieDetails::press() {
+app::Outcome TitleDetails::press() {
   app::Outcome out;
-  if (row_ == 0) {
-    const bool on = !page_.card.watched;
-    app::tell(svc_, "/api/movies/" + page_.card.id + "/watched", on ? "{\"watched\":true}" : "{\"watched\":false}");
-    out.note = on ? "Marked as watched" : "Marked as not watched";
-    out.close = true;
-    return out;
-  }
   out.close = true;
-  out.open = std::make_unique<MatchPanel>(svc_, page_.card, page_.file_name);
+  if (row_ < changes_.size()) {
+    const auto& change = changes_[row_];
+    app::tell(svc_, change.path, change.body);
+    out.note = change.said;
+  } else {
+    out.open = std::make_unique<MatchPanel>(svc_, page_.card, page_.file_name);
+  }
   return out;
 }
 
-app::Outcome MovieDetails::input(ui::Ctx&, const platform::Input& in) {
+app::Outcome TitleDetails::input(ui::Ctx&, const platform::Input& in) {
   app::Outcome out;
   if (in.pointer_moved || in.pointer_click) {
-    for (int i = 0; i < 2; ++i)
+    for (size_t i = 0; i < rows(); ++i)
       if (row(i).contains(in.px, in.py)) {
         row_ = i;
         return in.pointer_click ? press() : std::move(out);
@@ -63,8 +61,8 @@ app::Outcome MovieDetails::input(ui::Ctx&, const platform::Input& in) {
     return out;
   }
   switch (in.action) {
-    case Action::Up: row_ = 0; break;
-    case Action::Down: row_ = 1; break;
+    case Action::Up: row_ -= row_ > 0; break;
+    case Action::Down: row_ += row_ + 1 < rows(); break;
     case Action::Back: out.close = true; break;
     case Action::Ok:
       if (!in.repeat) return press();

@@ -13,7 +13,7 @@ namespace app {
 
 class Screen;
 
-enum class Section { Welcome, SignIn, FirstLibraries, Movies, Settings };
+enum class Section { Welcome, SignIn, FirstLibraries, Movies, Shows, Anime, Settings };
 
 // What a screen asks of the app after an input, or once an answer came.
 struct Outcome {

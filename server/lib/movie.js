@@ -3,7 +3,7 @@ import { aboutTitle, createDetails, partPicture } from './details.js';
 import { card } from './movies.js';
 import { createPlayback } from './playback.js';
 import { pictureOf } from './shelf.js';
-import { bestMedia, fileFacts, hdrText, imdbScore, scores, streams } from './words.js';
+import { bestMedia, fileFacts, hdrText, imdbScore, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {import('./movies.js').Movie} Movie */
@@ -48,7 +48,6 @@ export function createMovie({ plex, movies, matching }) {
         directors: (item.Director ?? []).map((/** @type {Json} */ d) => String(d.tag)),
         file: fileFacts(item),
         fileName: String(media?.Part?.[0]?.file ?? '').split(/[\\/]/).at(-1),
-        scores: scores(item),
         anime: m.anime,
         collection: await collection(m, item),
       };

@@ -1,5 +1,5 @@
-// Plex's "Fix match": which movie a file really is. Looking changes nothing; the choice is confirmed first, because it
-// changes the movie in Plex for every device.
+// Plex's "Fix match": which movie or show it really is. Looking changes nothing; the choice is confirmed first, because it
+// changes it in Plex for every device.
 #pragma once
 
 #include <optional>
@@ -26,6 +26,7 @@ class MatchPanel : public app::Screen {
 
  private:
   enum class Step { Looking, List, Sure, Working };
+  std::string api() const;
   void look(const std::string& name);
   void apply();
   app::Outcome press();

@@ -10,6 +10,7 @@ VideoItem read_video_item(std::string_view text) {
   VideoItem v;
   v.title = r["title"].str();
   v.path = r["path"].str();
+  v.line = r["line"].str();
   v.progress = r["progress"].str();
   v.note = r["note"].str();
   v.width = static_cast<int>(r["width"].integer());
@@ -18,6 +19,11 @@ VideoItem read_video_item(std::string_view text) {
   v.resume_ms = r["resumeMs"].integer();
   const auto subs = r["subtitles"];
   for (size_t i = 0; i < subs.size(); ++i) v.subtitles.push_back({subs.at(i)["path"].str(), subs.at(i)["label"].str()});
+  v.intro_from_ms = r["intro"]["fromMs"].integer();
+  v.intro_to_ms = r["intro"]["toMs"].integer();
+  v.credits_ms = r["creditsMs"].integer();
+  const auto n = r["next"];
+  v.next = {n["play"].str(), n["title"].str(), n["line"].str(), n["about"].str(), n["picture"].str()};
   return v;
 }
 

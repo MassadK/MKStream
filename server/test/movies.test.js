@@ -8,7 +8,7 @@ import { isAnime } from '../lib/anime.js';
 import { searches } from '../lib/matching.js';
 import { createPlex } from '../lib/plex.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
-import { imdbScore, lengthText, scores, watchedText } from '../lib/words.js';
+import { imdbScore, lengthText, watchedText } from '../lib/words.js';
 
 const { server: plexServer, films, asked } = createPretendPlex();
 let dir = '';
@@ -59,7 +59,7 @@ test('signing in with a code, then nothing is shown until libraries are chosen',
 
 test('the picker lists movie and TV libraries, and only a chosen one is used', async () => {
   const { libraries } = await get('/api/libraries');
-  assert.deepEqual(libraries.map((/** @type {any} */ l) => [l.name, l.count, l.shown]), [['Movies', 18, false], ['TV shows', 3, false], ['Anime', 3, false], ['Home videos', 3, false]]);
+  assert.deepEqual(libraries.map((/** @type {any} */ l) => [l.name, l.count, l.shown]), [['Movies', 18, false], ['TV shows', 7, false], ['Anime', 6, false], ['Home videos', 3, false]]);
   await post('/api/libraries', { shown: ['1', '3', '77'], anime: ['3', '2'] });
   const again = (await get('/api/libraries')).libraries;
   assert.deepEqual(again.map((/** @type {any} */ l) => [l.shown, l.anime]), [[true, false], [false, false], [true, true], [false, false]]);
@@ -129,7 +129,7 @@ test("a movie's page", async () => {
   const m = await get('/api/movies/101');
   assert.deepEqual([m.resumeMs, m.directors, m.trailer, m.collection.name, m.age], [2_400_000, ['Ines Varga'], '0', 'Harbor stories', 'PG-13']);
   assert.deepEqual(titles(m.collection), ['A Sailor for Winter', 'Cold Harbor Lights', 'Nine Mile Lamp']);
-  assert.deepEqual(m.scores, ['IMDb 7.7', 'Rotten Tomatoes 88% (critics)']);
+  assert.deepEqual([m.rating, m.anime], ['7.7', false]);
   assert.deepEqual(m.file.slice(0, 4), [['Picture', '4K, HDR10, HEVC'], ['Sound', 'English 5.1, French stereo'], ['Subtitles', 'English, Arabic, French'], ['Size', '9.4 GB']]);
   assert.equal(m.fileName, 'Cold Harbor Lights.mp4');
   assert.equal(m.cast.at(-1).role, 'Director');
@@ -200,5 +200,4 @@ test('words', () => {
   assert.equal(watchedText(1, 1_741_000_000), 'Once, in March 2025');
   assert.deepEqual(searches('Blade Runner 2049', 2026), [{ title: 'Blade Runner 2049', year: '' }]);
   assert.deepEqual(searches(' 1917 ', 2026), [{ title: '1917', year: '' }]);
-  assert.deepEqual(scores({ audienceRating: 9.1, audienceRatingImage: 'rottentomatoes://image.rating.upright' }), ['Rotten Tomatoes 91% (audience)']);
 });

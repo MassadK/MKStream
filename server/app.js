@@ -12,6 +12,8 @@ import { createPictures, picturesDir } from './lib/pictures.js';
 import { createPlex } from './lib/plex.js';
 import { createRatings } from './lib/ratings.js';
 import { readBody, sendJson, sendPicture } from './lib/reply.js';
+import { createShow } from './lib/show.js';
+import { createShows } from './lib/shows.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
@@ -38,9 +40,12 @@ export function createApp({
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const movie = createMovie({ plex, movies, matching });
+  const shows = createShows({ plex, libraries, movies, ratings, anime });
+  const show = createShow({ plex, shows, matching });
   const picture = createPictures({ plex, dir: pictures });
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
+  const section = (/** @type {RegExpExecArray} */ m) => /** @type {import('./lib/shows.js').Section} */ (m[1]);
   const testVideo = createTestVideo({ sampleDir, ownDir: join(dataDir, 'test-video') });
   const tvLog = createTvLog(join(dataDir, 'logs'));
 
@@ -83,10 +88,40 @@ export function createApp({
       const { guid, name } = await body(req);
       sendJson(res, 200, await movie.match(m[1] ?? '', String(guid ?? ''), String(name ?? '')));
     }],
+
+    ['GET', /^\/api\/(shows|anime)$/, async (_req, res, m, url) => sendJson(res, 200, await shows.search(section(m), url.searchParams))],
+    ['GET', /^\/api\/(shows|anime)\/rows$/, async (_req, res, m) => sendJson(res, 200, await shows.rows(section(m)))],
+    ['GET', /^\/api\/(shows|anime)\/filters$/, async (_req, res, m) => sendJson(res, 200, await shows.filters(section(m)))],
+    ['GET', /^\/api\/shows\/(\d+)$/, async (_req, res, m) => sendJson(res, 200, await show.page(m[1] ?? ''))],
+    ['GET', /^\/api\/shows\/(\d+)\/play$/, async (_req, res, m, url) => sendJson(res, 200, await show.extras.play(m[1] ?? '', url.searchParams.get('extra') || '0'))],
+    ['POST', /^\/api\/shows\/(\d+)\/watched$/, async (req, res, m) => {
+      const { watched, season } = await body(req);
+      await show.setWatched(m[1] ?? '', watched === true, String(season ?? ''));
+      sendJson(res, 200, { ok: true });
+    }],
+    ['POST', /^\/api\/shows\/(\d+)\/anime$/, async (req, res, m) => {
+      const { id } = await shows.find(m[1] ?? '');
+      await anime.correct(id, (await body(req)).anime === true);
+      sendJson(res, 200, { ok: true });
+    }],
+    ['GET', /^\/api\/shows\/(\d+)\/matches$/, async (_req, res, m, url) => sendJson(res, 200, await show.matches(m[1] ?? '', url.searchParams.get('name') ?? ''))],
+    ['POST', /^\/api\/shows\/(\d+)\/match$/, async (req, res, m) => {
+      const { guid, name } = await body(req);
+      sendJson(res, 200, await show.match(m[1] ?? '', String(guid ?? ''), String(name ?? '')));
+    }],
+    ['GET', /^\/api\/episodes\/(\d+)\/play$/, async (_req, res, m) => sendJson(res, 200, await show.play(m[1] ?? ''))],
+    ['GET', /^\/api\/episodes\/(\d+)\/subtitles\/(\d+)$/, async (_req, res, m) => sendJson(res, 200, { cues: parseCues(decodeText(await show.videos.subtitle(m[1] ?? '', m[2] ?? ''))) })],
+    ['POST', /^\/api\/episodes\/(\d+)\/progress$/, async (req, res, m) => {
+      await show.videos.progress(m[1] ?? '', await body(req));
+      sendJson(res, 200, { ok: true });
+    }],
+
+    ['GET', /^\/media\/episode\/(\d+)$/, async (req, res, m) => plex.relay(req, res, await show.videos.videoPath(m[1] ?? '', ''))],
+    ['GET', /^\/media\/show\/(\d+)\/extra\/(\d+)$/, async (req, res, m) => plex.relay(req, res, await show.extras.videoPath(m[1] ?? '', m[2] ?? ''))],
     ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, async (req, res, m) => plex.relay(req, res, await movie.videoPath(m[1] ?? '', m[2] ?? ''))],
     ['GET', /^\/pic\/(\d+|match)\/([\w-]+)$/, async (_req, res, m, url) => {
       const [, id = '', kind = ''] = m;
-      const source = id === 'match' ? matching.picture(kind) : await movie.pictureSource(id, kind);
+      const source = id === 'match' ? matching.picture(kind) : await (kind === 'still' || (await shows.has(id)) ? show : movie).pictureSource(id, kind);
       if (!source) return sendJson(res, 404, { error: 'no such picture' });
       sendPicture(res, await picture(source, url.searchParams, { logo: kind === 'logo' }));
     }],

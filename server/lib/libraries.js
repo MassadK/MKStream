@@ -23,6 +23,13 @@ export function createLibraries({ plex, file }) {
     return list;
   }
 
+  /** @param {Library['type']} type @returns {Promise<Library[]>} */
+  async function chosenOf(type) {
+    const { shown, anime } = await chosen.read();
+    if (!shown.length) return [];
+    return (await all()).filter((l) => l.type === type && shown.includes(l.key)).map((l) => ({ ...l, anime: anime.includes(l.key) }));
+  }
+
   return {
     /** Whether the owner has been through the choice once. */
     chosenOnce: async () => (await chosen.read()).done,
@@ -45,11 +52,9 @@ export function createLibraries({ plex, file }) {
       await chosen.change({ shown: on, anime: clean(anime).filter((k) => on.includes(k)), done: true });
     },
 
-    /** The chosen film libraries, the ones marked as anime too. @returns {Promise<Library[]>} */
-    async movies() {
-      const { shown, anime } = await chosen.read();
-      if (!shown.length) return [];
-      return (await all()).filter((l) => l.type === 'movie' && shown.includes(l.key)).map((l) => ({ ...l, anime: anime.includes(l.key) }));
-    },
+    /** The chosen film libraries, the ones marked as anime too. */
+    movies: () => chosenOf('movie'),
+    /** The chosen TV libraries, the ones marked as anime too. */
+    shows: () => chosenOf('show'),
   };
 }
