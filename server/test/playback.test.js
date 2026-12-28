@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -7,8 +7,10 @@ import { inflateSync } from 'node:zlib';
 import { createApp } from '../app.js';
 import { captionsOf } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
+import { plainMp4 } from '../lib/mp4.js';
 import { pickSound } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
+import { visionSwitch } from '../lib/switches.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
 
 // A Matroska file made here: a film's picture, text, styled text and picture subtitles.
@@ -27,6 +29,14 @@ const el = (id, ...parts) => {
 const block = (track, at, data) => Buffer.concat([Buffer.from([0x80 | track]), uint(at, 2), Buffer.from([0]), Buffer.from(data)]);
 /** @param {number} number @param {number} type @param {string} codec @param {...Buffer} more */
 const track = (number, type, codec, ...more) => el('ae', el('d7', uint(number, 1)), el('83', uint(type, 1)), el('86', codec), ...more);
+
+/** How a file says what stands beside its picture. @param {string} kind @param {number} size */
+const mark = (kind, size) => el('41e4', el('41e7', kind), el('41ed', Buffer.alloc(size, 1)));
+/** @param {string} kind @param {...(Buffer | string)} parts */
+const box = (kind, ...parts) => {
+  const body = Buffer.concat(parts.map((p) => Buffer.from(p)));
+  return Buffer.concat([uint(body.length + 8), Buffer.from(kind), body]);
+};
 
 /** @param {number} kind @param {Buffer} data */
 const segment = (kind, data) => Buffer.concat([Buffer.from([kind]), uint(data.length, 2), data]);
@@ -51,7 +61,7 @@ function film(indexed) {
     [0, [el('a3', block(1, 0, picture)), el('a0', el('a1', block(4, 1000, 'Hello <i>there</i>')), el('9b', uint(1500))), el('a0', el('a1', block(5, 1200, '0,0,Default,,0,0,0,,{\\an8}مرحبا\\Nبكم')), el('9b', uint(900))), el('a0', el('a1', block(6, 1000, screen(true, true, true))))]],
     [60_000, [el('a3', block(1, 0, picture)), el('a0', el('a1', block(6, 0, screen(false, true, false)))), el('a0', el('a1', block(4, 500, 'Second, line')), el('9b', uint(2000))), el('a0', el('a1', block(6, 3000, screen(false, false, false))))]],
   ];
-  const tracks = el('1654ae6b', track(1, 1, 'V_MPEGH/ISO/HEVC'), track(2, 2, 'A_TRUEHD'), track(3, 2, 'A_AC3'), track(4, 17, 'S_TEXT/UTF8', el('6d80', el('6240', el('5034', el('4254', uint(3, 1)), el('4255', ''))))), track(5, 17, 'S_TEXT/ASS'), track(6, 17, 'S_HDMV/PGS'));
+  const tracks = el('1654ae6b', el('bf', uint(1234)), track(1, 1, 'V_MPEGH/ISO/HEVC', mark('dvvC', 24), mark('hvcE', 300), mark('hdr1', 9)), track(2, 2, 'A_TRUEHD'), track(3, 2, 'A_AC3'), track(4, 17, 'S_TEXT/UTF8', el('6d80', el('6240', el('5034', el('4254', uint(3, 1)), el('4255', ''))))), track(5, 17, 'S_TEXT/ASS'), track(6, 17, 'S_HDMV/PGS'));
   // Where the index is, at the end of the file.
   const seek = (/** @type {number} */ to) => el('114d9b74', el('4dbb', el('53ab', Buffer.from('1c53bb6b', 'hex')), el('53ac', uint(to))));
   const start = Buffer.concat([seek(0), el('1549a966', el('2ad7b1', uint(1_000_000))), tracks]);
@@ -152,9 +162,12 @@ test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex c
 
 test('the TrueHD switch is kept for the movie, and the converted video comes in pieces without the sign-in', async () => {
   assert.equal((await get('/api/movies/101')).trueHd, null);
-  assert.deepEqual((await get('/api/movies/103')).trueHd, { on: false });
+  const page = await get('/api/movies/103');
+  assert.deepEqual([page.trueHd, page.dolbyVision], [{ on: false }, { on: false }]);
+  assert.equal(page.facts.at(-1), '4K Dolby Vision');
+  assert.deepEqual(page.file.slice(0, 2), [['Picture', '4K, Dolby Vision, HEVC'], ['Sound', 'English TrueHD Atmos 7.1, English Dolby Digital 5.1']]);
   assert.equal((await get('/api/movies/103/play')).path, '/media/movie/103');
-  assert.equal((await post('/api/movies/103/truehd', { on: true })).status, 200);
+  assert.equal((await post('/api/movies/103/trueHd', { on: true })).status, 200);
   assert.deepEqual((await get('/api/movies/103')).trueHd, { on: true });
   const { path } = await get('/api/movies/103/play');
   assert.equal(path, '/stream/movie/103.m3u8');
@@ -170,8 +183,54 @@ test('the TrueHD switch is kept for the movie, and the converted video comes in 
   assert.equal((await fetch(new URL('00002.ts', next))).status, 200);
   await post('/api/movies/103/progress', { state: 'stopped', timeMs: 5000 });
   assert.equal((await fetch(new URL('00003.ts', next))).status, 404);
-  await post('/api/movies/103/truehd', { on: false });
-  assert.equal((await post('/api/movies/999/truehd', { on: true })).status, 404);
+  await post('/api/movies/103/trueHd', { on: false });
+  assert.equal((await post('/api/movies/999/trueHd', { on: true })).status, 404);
+});
+
+test('Dolby Vision is hidden from the TV unless it is turned on, and nothing else in the file changes', async () => {
+  const file = await readFile(join(dir, 'indexed.mkv'));
+  // The pretend Plex sends its sample as the file, so what is changed is looked at in the real one.
+  const { noDolbyVision } = await openMatroska(join(dir, 'indexed.mkv'));
+  const plain = Buffer.from(file);
+  for (const p of noDolbyVision) p.bytes.copy(plain, p.at);
+  await writeFile(join(dir, 'no-vision.mkv'), plain);
+  assert.deepEqual([noDolbyVision.length, plain.length], [3, file.length]);
+  const again = await openMatroska(join(dir, 'no-vision.mkv'));
+  assert.deepEqual([again.noDolbyVision, again.tracks.length, again.places(3).length], [[], 6, 2]);
+  assert.ok(plain.includes('hdr1'), 'HDR marks stay');
+
+  const sent = async (/** @type {string} */ range) => Buffer.from(await (await fetch(`${base}/media/movie/103`, { headers: { Range: range } })).arrayBuffer());
+  const sample = await readFile(new URL('../sample/sample.mp4', import.meta.url));
+  const [first] = noDolbyVision;
+  const at = first?.at ?? 0;
+  assert.deepEqual((await sent(`bytes=${at - 3}-${at + 20}`)).subarray(3, 12), first?.bytes);
+  assert.deepEqual(await sent(`bytes=${at + 1}-${at + 4}`), first?.bytes.subarray(1, 5), 'also when a piece begins inside it');
+  await post('/api/movies/103/dolbyVision', { on: true });
+  assert.deepEqual(await sent(`bytes=${at}-${at + 8}`), sample.subarray(at, at + 9));
+  // One turns the other off.
+  await post('/api/movies/103/trueHd', { on: true });
+  const { trueHd, dolbyVision } = await get('/api/movies/103');
+  assert.deepEqual([trueHd, dolbyVision], [{ on: true }, { on: false }]);
+  await post('/api/movies/103/trueHd', { on: false });
+});
+
+test('Dolby Vision in an MP4 file', async () => {
+  const picture = (/** @type {string} */ name) => Buffer.concat([box('ftyp', 'isom'), box('mdat', 'xxxx'), box('moov', box('mvhd', 'x'), box('trak', box('mdia', box('minf', box('stbl', box('stsd', uint(0), uint(1), box(name, Buffer.alloc(78), box('hvcC', 'abc'), box('dvvC', Buffer.alloc(24)))))))))]);
+  const file = join(dir, 'vision.mp4');
+  await writeFile(file, picture('dvh1'));
+  const bytes = await readFile(file);
+  const patches = await plainMp4(file);
+  for (const p of patches) p.bytes.copy(bytes, p.at);
+  assert.equal(patches.length, 2);
+  assert.deepEqual([bytes.includes('dvh1'), bytes.includes('dvvC'), bytes.includes('hvc1'), bytes.includes('hvcC')], [false, false, true, true]);
+});
+
+test('a Dolby Vision switch that cannot be changed says why', () => {
+  const video = { DOVIPresent: true, DOVIProfile: 8 };
+  assert.equal(visionSwitch({}, true, false), null);
+  assert.deepEqual(visionSwitch(video, true, false), { on: true });
+  assert.match(visionSwitch(video, true, true)?.why ?? '', /sound/);
+  assert.equal(visionSwitch({ ...video, DOVIProfile: 5 }, false, false)?.on, true);
 });
 
 test('sound in DTS is converted too', async () => {

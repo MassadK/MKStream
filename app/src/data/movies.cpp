@@ -84,8 +84,9 @@ void read_title(json::Value v, TitlePage& p) {
   p.file_name = v["fileName"].str();
   p.trailer = v["trailer"].str();
   p.anime = v["anime"].boolean();
-  p.has_true_hd = v["trueHd"].is_object();
-  p.true_hd = v["trueHd"]["on"].boolean();
+  const auto one = [&](json::Value s) { return Switch{s.is_object(), s["on"].boolean(), s["why"].str()}; };
+  p.true_hd = one(v["trueHd"]);
+  p.dolby_vision = one(v["dolbyVision"]);
   p.genres = read_strings(v["genres"]);
   p.cast = read_items<Person>(v["cast"], [](json::Value x) { return Person{x["id"].str(), x["name"].str(), x["role"].str(), x["picture"].str()}; });
   p.extras = read_items<Extra>(v["extras"], [](json::Value x) { return Extra{x["id"].str(), x["title"].str(), x["length"].str(), x["picture"].str()}; });

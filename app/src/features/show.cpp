@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "app/request.h"
+#include "features/format_switches.h"
 #include "features/library.h"
 #include "features/player.h"
 #include "features/title_details.h"
@@ -84,7 +85,8 @@ float ShowScreen::part_y(Part p) const {
 
 const char* ShowScreen::hint(Btn b) const {
   if (b == Btn::Info) return "Details, watched, Fix match";
-  if (b == Btn::TrueHd) return page_.true_hd ? "On: the PC converts it for the TV" : "Off: the Dolby soundtrack plays instead";
+  if (b == Btn::TrueHd) return switch_hint(page_, Format::TrueHd);
+  if (b == Btn::DolbyVision) return switch_hint(page_, Format::DolbyVision);
   return "";
 }
 
@@ -164,17 +166,25 @@ void ShowScreen::draw_top(ui::Ctx& c) {
   float x = kX;
   const auto add = [&](Btn id, const char* icon, const std::string& label) {
     const bool on = part_ == kButtons && button_ == buttons_.size();
-    const ui::Rect r = id == Btn::TrueHd ? ui::switch_button(c, x, kButtonsY - up, label, page_.true_hd, on) : ui::button(c, x, kButtonsY - up, icon, label, on);
+    const ui::Rect r = ui::button(c, x, kButtonsY - up, icon, label, on);
+    buttons_.push_back({id, r});
+    x += r.w + (on ? 24.f : 16.f);
+  };
+  const auto add_switch = [&](Btn id, Format f) {
+    if (!switch_of(page_, f).there) return;
+    const bool on = part_ == kButtons && button_ == buttons_.size();
+    const ui::Rect r = ui::switch_button(c, x, kButtonsY - up, switch_name(f), switch_of(page_, f).on, on);
     buttons_.push_back({id, r});
     x += r.w + (on ? 24.f : 16.f);
   };
   if (!page_.next_id.empty()) add(Btn::Play, "play", page_.next_label);
   if (page_.resume) add(Btn::Restart, "", "From the start");
-  if (page_.has_true_hd) add(Btn::TrueHd, "", "TrueHD");
+  add_switch(Btn::TrueHd, Format::TrueHd);
+  add_switch(Btn::DolbyVision, Format::DolbyVision);
   if (!page_.trailer.empty()) add(Btn::Trailer, "", "Trailer");
   add(Btn::Info, "info", "");
   button_ = std::min(button_, buttons_.size() - 1);
-  if (part_ == kButtons) c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, kButtonsY - up, hint(buttons_[button_].id));
+  if (part_ == kButtons) c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, kButtonsY - up, hint(buttons_[button_].id), kRight - x - 6);
 
   const gfx::TextStyle quiet{Font::Regular, 24, kMuted, 36}, clear{Font::Regular, 24, kWhite, 36};
   float tx = kX;
@@ -287,10 +297,8 @@ app::Outcome ShowScreen::press_button(Btn b) {
     case Btn::Restart:
       if (!page_.next_id.empty()) play("/api/episodes/" + page_.next_id + "/play", b == Btn::Restart);
       break;
-    case Btn::TrueHd:
-      page_.true_hd = !page_.true_hd;
-      app::tell(svc_, "/api/shows/" + page_.card.id + "/truehd", page_.true_hd ? "{\"on\":true}" : "{\"on\":false}");
-      break;
+    case Btn::TrueHd: note_ = press_switch(svc_, page_, Format::TrueHd, "/api/shows"); break;
+    case Btn::DolbyVision: note_ = press_switch(svc_, page_, Format::DolbyVision, "/api/shows"); break;
     case Btn::Trailer: play("/api/shows/" + page_.card.id + "/play?extra=" + page_.trailer, true); break;
     case Btn::Info: return details();
   }

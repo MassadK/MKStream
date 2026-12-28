@@ -132,8 +132,8 @@ const disc = (id, file) => ({
   Part: [{
     id, key: `/library/parts/${id}/1/file.mkv`, file, size: 60_000_000_000,
     Stream: [
-      { id: id * 10, index: 0, streamType: 1, codec: 'hevc' },
-      { id: id * 10 + 1, index: 1, streamType: 2, codec: 'truehd', language: 'English', languageCode: 'eng', channels: 8, default: true, selected: true },
+      { id: id * 10, index: 0, streamType: 1, codec: 'hevc', colorTrc: 'smpte2084', DOVIPresent: true, DOVIProfile: 8 },
+      { id: id * 10 + 1, index: 1, streamType: 2, codec: 'truehd', extendedDisplayTitle: 'English (TrueHD Atmos 7.1)', language: 'English', languageCode: 'eng', channels: 8, default: true, selected: true },
       { id: id * 10 + 2, index: 2, streamType: 2, codec: 'ac3', language: 'English', languageCode: 'eng', channels: 6 },
       { id: id * 10 + 3, index: 3, streamType: 3, codec: 'srt', language: 'English', languageCode: 'eng', hearingImpaired: true },
       { id: id * 10 + 4, index: 4, streamType: 3, codec: 'ass', language: 'Arabic', languageCode: 'ara' },

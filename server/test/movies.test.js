@@ -130,7 +130,7 @@ test("a movie's page", async () => {
   assert.deepEqual([m.resumeMs, m.directors, m.trailer, m.collection.name, m.age], [2_400_000, ['Ines Varga'], '0', 'Harbor stories', 'PG-13']);
   assert.deepEqual(titles(m.collection), ['A Sailor for Winter', 'Cold Harbor Lights', 'Nine Mile Lamp']);
   assert.deepEqual([m.rating, m.anime], ['7.7', false]);
-  assert.deepEqual(m.file.slice(0, 4), [['Picture', '4K, HDR10, HEVC'], ['Sound', 'English 5.1, French stereo'], ['Subtitles', 'English, Arabic, French'], ['Size', '9.4 GB']]);
+  assert.deepEqual(m.file.slice(0, 4), [['Picture', '4K, HDR10, HEVC'], ['Sound', 'English Dolby Digital Plus 5.1, French AAC stereo'], ['Subtitles', 'English, Arabic, French'], ['Size', '9.4 GB']]);
   assert.equal(m.fileName, 'Cold Harbor Lights.mp4');
   assert.equal(m.cast.at(-1).role, 'Director');
 });
