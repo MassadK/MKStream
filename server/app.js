@@ -24,14 +24,17 @@ import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
 import { createTv } from './lib/tv.js';
 import { createUpscale } from './lib/upscale.js';
+import { createVision } from './lib/vision.js';
 
 const SMALL = 64 * 1024;
 const BIG = 32 * 1024 * 1024;
+/** After a start, what is made ahead of time waits this long. */
+const AHEAD_MS = 60_000;
 
 /**
  * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
  *   plex?: import('./lib/plex.js').Plex, pictures?: string,
- *   upscale?: import('./lib/upscale.js').Upscale }} options pictures: the folder they are kept in
+ *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, ahead?: boolean }} options pictures: the folder they are kept in; ahead: get things ready before they are asked for
  */
 export function createApp({
   version,
@@ -41,6 +44,8 @@ export function createApp({
   plex = createPlex({ file: join(dataDir, 'plex.json'), version }),
   pictures = picturesDir(dataDir),
   upscale = createUpscale({ dataDir }),
+  vision = createVision({ dataDir }),
+  ahead = false,
 }) {
   const libraries = createLibraries({ plex, file: join(dataDir, 'libraries.json') });
   const ratings = createRatings({ plex, file: join(dataDir, 'ratings.json') });
@@ -48,7 +53,7 @@ export function createApp({
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
-  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale };
+  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale, vision };
   const switches = createSwitches(join(dataDir, 'switches.json'));
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
@@ -159,6 +164,7 @@ export function createApp({
     }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m) => sendList(res, req.method === 'HEAD' ? '' : await videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m) => streams.piece(req, res, m[1] ?? '')],
+    ['GET', /^\/media\/(movie|episode)\/(\d+)\/vision\.mp4$/, (req, res, m) => videosOf(m[1]).sendMp4(req, res, m[2] ?? '')],
     ['GET', /^\/media\/episode\/(\d+)$/, (req, res, m) => show.videos.send(req, res, m[1] ?? '')],
     ['GET', /^\/media\/show\/(\d+)\/extra\/(\d+)$/, (req, res, m) => show.extras.send(req, res, m[1] ?? '', m[2] ?? '')],
     ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, (req, res, m) => movie.send(req, res, m[1] ?? '', m[2] ?? '')],
@@ -209,6 +215,11 @@ export function createApp({
       else sendJson(res, status, { error: error.message });
     }
   });
-  server.on('close', () => upscale.close());
+  const later = ahead ? setTimeout(() => movie.prepareAll().catch(() => {}), AHEAD_MS) : undefined;
+  server.on('close', () => {
+    clearTimeout(later);
+    upscale.close();
+    vision.close();
+  });
   return server;
 }

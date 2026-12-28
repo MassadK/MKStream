@@ -4,10 +4,12 @@ import { DOLBY_VISION } from './words.js';
 import { createStore } from './store.js';
 
 /** @typedef {Record<string, any>} Json */
-/** @typedef {{ on: boolean, why?: string }} Switch why: what keeps it from being changed, in words for the screen */
+/** @typedef {{ on: boolean, why?: string, wait?: boolean }} Switch why: what keeps it from being changed, in words for the screen; wait: the PC is still getting it ready */
 /** @typedef {ReturnType<typeof createSwitches>} Switches */
 /** @typedef {'trueHd' | 'dolbyVision'} Which */
 
+/** Made for discs, with a second layer LG's player doesn't know. */
+const FROM_DISCS = 7;
 /** The picture is Dolby Vision through and through, with no other one under it. */
 const ONLY_DOLBY_VISION = 5;
 
@@ -18,6 +20,7 @@ const ONLY_DOLBY_VISION = 5;
 export function visionSwitch(video, wanted, converted) {
   if (!video?.DOVIPresent) return null;
   if (converted) return { on: false, why: `The PC has to convert this one's sound, and then the picture is HDR10, not ${DOLBY_VISION}.` };
+  if (Number(video.DOVIProfile) === FROM_DISCS) return { on: false, why: `This one has the ${DOLBY_VISION} of discs, which the TV can't play. It plays in HDR10.` };
   if (Number(video.DOVIProfile) === ONLY_DOLBY_VISION) return { on: true, why: `This file has only a ${DOLBY_VISION} picture, so it can't be turned off.` };
   return { on: wanted };
 }

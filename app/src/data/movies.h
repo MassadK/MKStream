@@ -82,7 +82,8 @@ struct Extra {
 // A switch on the page: whether the title has it, and is it on.
 struct Switch {
   bool there = false, on = false;
-  std::string why;  // what keeps it from being changed ("" when it can be)
+  std::string why;    // what keeps it from being changed ("" when it can be)
+  bool wait = false;  // the PC is still getting it ready
 };
 
 // What the pages of a movie and of a show both have.
