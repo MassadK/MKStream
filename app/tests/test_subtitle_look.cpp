@@ -38,6 +38,12 @@ TEST("what the internet has for a video is read, and the one that was added") {
   CHECK(data::read_subtitle_finds("broken").list.empty() && data::read_subtitle_added("broken").chosen.empty());
 }
 
+TEST("the languages spoken in a video are read, and none when there is nothing to choose") {
+  const auto v = data::read_video_item(R"({"languages":{"now":"Japanese","all":["English","Japanese"]}})");
+  CHECK(v.languages.now == "Japanese" && v.languages.all.size() == 2);
+  CHECK(data::read_video_item(R"({"languages":null})").languages.all.empty());
+}
+
 TEST("a video says where its subtitles come from, and its small print") {
   const auto v = data::read_video_item(R"({"hdr":true,"subtitles":[{"label":"Arabic","source":"internet"},{"label":"English","source":"video","picture":true},{"label":"French"}],"stats":[["Bitrate","58.2 Mbps"]]})");
   CHECK(v.hdr);

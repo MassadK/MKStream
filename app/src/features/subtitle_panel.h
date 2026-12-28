@@ -37,6 +37,9 @@ class SubtitlePanel : public app::Screen {
     const Online& online;
     std::function<void()> search;
     std::function<void(size_t)> get;  // fetches that one, and shows it on the video
+    std::function<const data::Languages&()> languages;
+    std::function<void(const std::string&)> speak;  // that language from now on
+    std::function<bool()> changing_language;
   };
   explicit SubtitlePanel(Subject subject);
   const char* name() const override { return "subtitles"; }
@@ -47,7 +50,7 @@ class SubtitlePanel : public app::Screen {
   void back_on_top() override { picking_ = false; }
 
  private:
-  enum class Part { List, Colors, Brightness, Fonts };
+  enum class Part { Language, List, Colors, Brightness, Fonts };
   // The list: the search, the video's own and "Off", then what the internet has.
   struct Row {
     enum Kind { Search, Track, Off, Find } kind;
@@ -58,6 +61,9 @@ class SubtitlePanel : public app::Screen {
   size_t row_shown() const;  // the one in use
   size_t first_find() const { return rows() - subject_.online.list.size(); }
   void follow_online();
+  bool has_language() const { return !subject_.languages().all.empty(); }  // its row stands above the rest, which moves down
+  Part first_part() const { return has_language() ? Part::Language : rows() ? Part::List : Part::Colors; }
+  float list_top() const;
   ui::Rect row(size_t i) const;  // on the screen
   size_t color_shown() const;    // which swatch is the colour in use
   app::Outcome press();
@@ -68,6 +74,7 @@ class SubtitlePanel : public app::Screen {
   bool point(float x, float y);  // selects what is there
 
   std::string none_yet() const;  // what is said while the video has none
+  void draw_language(ui::Ctx& c) const;
   void draw_source(ui::Ctx& c) const;
   void draw_list(ui::Ctx& c) const;
   void draw_note(ui::Ctx& c) const;
@@ -78,9 +85,10 @@ class SubtitlePanel : public app::Screen {
   Subject subject_;
   Part part_ = Part::List;
   size_t row_ = 0, color_ = 0, font_ = 0;
-  bool picking_ = false;  // the colour picker is open in its place
+  bool picking_ = false;  // the colour picker or the languages are open in its place
   Online::State seen_ = Online::State::Not;  // at the last frame
   bool was_getting_ = false;
+  float shown_ = 0;  // how much of the list there is room for
   ui::Scroll scroll_;
 };
 

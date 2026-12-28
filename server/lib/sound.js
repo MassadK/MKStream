@@ -1,5 +1,8 @@
 // Which of a video's soundtracks to play. The TV has no TrueHD and no DTS: a track in those is played from Plex's
-// converted stream, with the picture passed on as it is.
+// converted stream, with the picture passed on as it is. One the TV has but wouldn't pick by itself plays from the file, with
+// the others hidden from it.
+
+import { languageOf } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 
@@ -10,26 +13,29 @@ const isTrueHd = (/** @type {Json} */ s) => s.codec === 'truehd';
 const language = (/** @type {Json} */ s) => String(s.languageCode ?? s.language ?? '');
 const talkedOver = (/** @type {Json} */ s) => /comment/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`);
 
+/** The languages spoken in it, in the file's order. @param {Json[]} sounds */
+export const languagesOf = (sounds) => [...new Set(sounds.filter((s) => !talkedOver(s)).map(languageOf))];
+
 /**
  * trueHd: whether the owner can choose, so null without TrueHD, and without another track to play in its place.
- * @param {Json[]} sounds the file's, in its order @param {boolean} wantsTrueHd
- * @returns {{ sound: Json | undefined, convert: boolean, trueHd: { on: boolean } | null }}
+ * alone: the TV would play another one by itself, so it must find only this one in the file.
+ * @param {Json[]} all the file's, in its order @param {boolean} wantsTrueHd @param {string} [wanted] the language the owner chose, as languagesOf() names it
+ * @returns {{ sound: Json | undefined, convert: boolean, alone: boolean, trueHd: { on: boolean } | null }}
  */
-export function pickSound(sounds, wantsTrueHd) {
-  const first = (/** @type {Json[]} */ all) => all.find((s) => s.selected) ?? all.find((s) => s.default) ?? all[0];
+export function pickSound(all, wantsTrueHd, wanted = '') {
+  const spoken = all.filter((s) => languageOf(s) === wanted && !talkedOver(s));
+  const sounds = spoken.length ? spoken : all;
+  const first = (/** @type {Json[]} */ some) => some.find((s) => s.selected) ?? some.find((s) => s.default) ?? some[0];
   const usual = first(sounds);
-  if (!usual) return { sound: undefined, convert: false, trueHd: null };
+  if (!usual) return { sound: undefined, convert: false, alone: false, trueHd: null };
   // Left to itself the TV plays the first one it can.
-  const byItself = sounds.find((s) => !silent(s));
+  const byItself = all.find((s) => !silent(s));
+  const pick = (/** @type {Json} */ sound, /** @type {{ on: boolean } | null} */ trueHd = null) => ({ sound, convert: silent(sound), alone: !silent(sound) && sound !== byItself, trueHd });
   /** The same language in a format the TV has, the fullest one. */
   const [other] = sounds.filter((s) => !silent(s) && language(s) === language(usual) && !talkedOver(s)).sort((a, b) => (b.channels ?? 0) - (a.channels ?? 0));
 
   const hd = first(sounds.filter(isTrueHd));
   const instead = isTrueHd(usual) ? other : usual;
-  if (hd && instead) {
-    const sound = wantsTrueHd ? hd : instead;
-    return { sound, convert: silent(sound) || (sound !== usual && sound !== byItself), trueHd: { on: wantsTrueHd } };
-  }
-  if (silent(usual) && other && other === byItself) return { sound: other, convert: false, trueHd: null };
-  return { sound: usual, convert: silent(usual), trueHd: null };
+  if (hd && instead) return pick(wantsTrueHd ? hd : instead, { on: wantsTrueHd });
+  return pick(silent(usual) && other ? other : usual);
 }

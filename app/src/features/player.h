@@ -59,6 +59,7 @@ class PlayerScreen : public app::Screen {
   void choose_subtitles(int track);  // -1 = off
   void search_subtitles();           // on the internet, through the PC
   void get_subtitles(size_t find);   // one of those found
+  void speak(const std::string& language);  // changes the language: the video starts again where it is
   void ask_cues();                   // its lines from the PC, and again while it still finds more
   int usual_subtitles() const;       // what the owner chose before, else Arabic or English
   void draw_subtitles(ui::Ctx& c, const ui::SubtitlePlace& at);
@@ -94,6 +95,8 @@ class PlayerScreen : public app::Screen {
   data::SubtitleLook look_;
   std::string saved_look_;        // as the PC has it, "" until it said
   SubtitlePanel::Online online_;
+  int language_asks_ = 0;
+  int language_ask_ = 0;          // the same for the language, 0 when none is on its way
   int online_ask_ = 0;            // only the newest ask's answer counts
   bool panel_ = false;            // the subtitles' panel is open
   bool stats_ = false;            // the small print is on
@@ -128,7 +131,7 @@ class PlayerScreen : public app::Screen {
   enum class Up { Off, Asked, On };
   Up up_ = Up::Off;
   bool up_held_ = false;       // nothing plays until the PC answers
-  bool up_paused_ = false;     // it was paused when the picture changed
+  bool up_paused_ = false;     // it was paused when the picture or the language changed
   int up_ask_ = 0;             // only the newest ask's answer counts
   data::UpscaleWatch up_watch_;
 

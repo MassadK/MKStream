@@ -31,6 +31,7 @@ VideoItem read_video_item(std::string_view text) {
   v.duration_ms = r["durationMs"].integer();
   v.resume_ms = r["resumeMs"].integer();
   v.subtitles = read_tracks(r["subtitles"]);
+  v.languages = read_languages(r["languages"]);
   v.subtitle_search = r["subtitleSearch"].str();
   v.hdr = r["hdr"].boolean();
   const auto stats = r["stats"];
