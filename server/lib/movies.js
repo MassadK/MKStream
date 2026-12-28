@@ -20,7 +20,7 @@ export function card(m) {
   const media = resolutionText(bestMedia(item));
   const [first] = tagNames(item.Genre);
   const genre = m.anime ? ANIME : first;
-  const facts = [genre ?? '', item.duration ? lengthText(item.duration) : '', item.year ? String(item.year) : '', media && m.hdr ? `${media} HDR` : media];
+  const facts = [genre ?? '', item.duration ? lengthText(item.duration) : '', item.year ? String(item.year) : '', media && m.hdr ? `${media} ${m.hdrName ?? 'HDR'}` : media];
   return {
     id: m.id,
     title: String(item.title),

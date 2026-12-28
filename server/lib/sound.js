@@ -1,6 +1,5 @@
 // Which of a video's soundtracks to play. The TV has no TrueHD and no DTS: a track in those is played from Plex's
 // converted stream, with the picture passed on as it is.
-import { createStore } from './store.js';
 
 /** @typedef {Record<string, any>} Json */
 
@@ -33,18 +32,4 @@ export function pickSound(sounds, wantsTrueHd) {
   }
   if (silent(usual) && other && other === byItself) return { sound: other, convert: false, trueHd: null };
   return { sound: usual, convert: silent(usual), trueHd: null };
-}
-
-/** Where the owner turned TrueHD on, by Plex's id of a movie or a show. It is off everywhere else. @param {string} file */
-export function createTrueHd(file) {
-  const store = createStore(file, { on: /** @type {string[]} */ ([]) });
-  return {
-    /** @param {string} id */
-    wanted: async (id) => (await store.read()).on.includes(id),
-    /** @param {string} id @param {boolean} on */
-    async set(id, on) {
-      const rest = (await store.read()).on.filter((x) => x !== id);
-      await store.change({ on: on ? [...rest, id] : rest });
-    },
-  };
 }

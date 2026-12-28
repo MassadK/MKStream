@@ -4,7 +4,7 @@ import { ANIME, isAnime } from './anime.js';
 
 /** @typedef {Record<string, any>} Json what Plex says about a title */
 /** @typedef {import('./libraries.js').Library} Library */
-/** @typedef {{ item: Json, id: string, library: Library, genres: Set<string>, hdr: boolean, japanese: boolean, anime: boolean, rating: string }} Title a film or a show; rating: IMDb's, '' for none */
+/** @typedef {{ item: Json, id: string, library: Library, genres: Set<string>, hdr: boolean, hdrName?: string, japanese: boolean, anime: boolean, rating: string }} Title a film or a show; rating: IMDb's, '' for none */
 /** @typedef {ReturnType<typeof createShelf>} Shelf */
 
 const PAGE = 1000;
