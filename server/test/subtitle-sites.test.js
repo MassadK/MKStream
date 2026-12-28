@@ -176,6 +176,15 @@ test('a search shows ten from one site and five from the other, with English amo
   assert.deepEqual(await count({ ar: 20, en: 30 }, { ar: 9, en: 9 }, 'english'), [0, 10, 0, 5]);
 });
 
+test('one made for a cinema recording comes last, however many took it', async () => {
+  const releases = ['Film.2025.1080p.HDCAM.x264-A', 'Film_2025_TS_B', 'Film.2025.720p.WEB-DL-C', 'The.Cam.2025.BluRay-D'];
+  const site = { name: 'A', most: 10, check: async () => {}, get: async () => ({ bytes: srt('x'), codec: 'srt' }), find: async () => releases.map((release, i) => ({ ref: `${i}`, release, hearingImpaired: false, forced: false, rough: false, exact: false, score: 100 - i })) };
+  const search = createSubtitleSearch({ plex: /** @type {any} */ ({ file: () => join(dir, 'none') }), sites: { ready: async () => [site] }, saved: { add: async () => '' } });
+  const order = async (/** @type {string} */ file) => (await search.find('1', async () => ({ item: { type: 'movie', title: 'Film' }, media: { Part: [{ file, Stream: [] }] } }), { only: 'arabic' })).found.map((f) => f.release.slice(-1));
+  assert.deepEqual(await order('/films/Other.mkv'), ['C', 'D', 'A', 'B']);
+  assert.deepEqual((await order('/films/Other.2025.HDCAM.mkv')).slice(0, 2), ['A', 'B']);
+});
+
 test('a site can be removed, with its password, and the other goes on', async () => {
   await post('/api/subtitle-sites', { site: 'openSubtitles', key: '' });
   const { found } = await get('/api/movies/103/subtitles/internet');
