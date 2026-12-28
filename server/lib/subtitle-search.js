@@ -16,6 +16,7 @@ import { streams } from './words.js';
 
 /** The owner's languages, in the owner's order. */
 const LANGUAGES = /** @type {const} */ ([['ar', 'Arabic', 'ara'], ['en', 'English', 'eng']]);
+/** @typedef {(typeof LANGUAGES)[number]} Language */
 const MOST = 20;
 /** Plex says yes before it has the file, and also when its own site then fails, which only its log tells: it is looked for this long. */
 const WAIT_MS = 8000;
@@ -105,8 +106,8 @@ export function createSubtitleSearch({ plex, sites, saved }) {
     return offers;
   }
 
-  /** From the sites. @param {string} video @param {Json} item @param {Json} media @param {import('./subtitle-sites.js').Site[]} asked @param {boolean} again */
-  async function findAtSites(video, item, media, asked, again) {
+  /** From the sites. @param {string} video @param {Json} item @param {Json} media @param {import('./subtitle-sites.js').Site[]} asked @param {Language[]} languages @param {boolean} again */
+  async function findAtSites(video, item, media, asked, languages, again) {
     const about = await aboutOf(item, media);
     const have = new Set(streams(media, 3).map((s) => s.sourceKey).filter(Boolean));
     const file = String(media.Part[0].file ?? '').replace(/^.*[\\/]/, '').replace(/\.\w{2,4}$/, '');
@@ -114,7 +115,7 @@ export function createSubtitleSearch({ plex, sites, saved }) {
     const close = (/** @type {string} */ release) => [...wordsOf(release)].filter((w) => words.has(w)).length;
     /** @type {Map<string, string>} */
     const problems = new Map();
-    const ranked = await Promise.all(LANGUAGES.map(async ([code, language]) => {
+    const ranked = await Promise.all(languages.map(async ([code, language]) => {
       const offered = await Promise.all(asked.map((site) => offersOf(site, about, code, again).then(
         (offers) => offers.map((offer) => ({ site, offer })),
         (e) => (problems.set(site.name, e.message), []),
@@ -127,7 +128,7 @@ export function createSubtitleSearch({ plex, sites, saved }) {
         .map((x) => ({ ...x, code, language }));
     }));
     const shown = asked.flatMap((site) => {
-      const [arabic = [], english = []] = ranked.map((list) => list.filter((x) => x.site === site));
+      const [arabic = [], english = []] = LANGUAGES.map(([code]) => ranked.flat().filter((x) => x.site === site && x.code === code));
       // Arabic first, but never so much of it that no English can be picked.
       const first = arabic.slice(0, site.most - Math.min(english.length, Math.floor(site.most / 5)));
       return [...first, ...english.slice(0, site.most - first.length)];
@@ -137,15 +138,15 @@ export function createSubtitleSearch({ plex, sites, saved }) {
     return { found: list, note: [...problems.values()].join(' ') };
   }
 
-  /** From Plex. @param {string} video @param {Json} media */
-  async function findAtPlex(video, media) {
+  /** From Plex. @param {string} video @param {Json} media @param {Language[]} languages */
+  async function findAtPlex(video, media, languages) {
     const have = new Set(streams(media, 3).map((s) => s.sourceKey).filter(Boolean));
-    const answers = await Promise.allSettled(LANGUAGES.map(([language]) => ask(video, language)));
-    const failed = answers.flatMap((a, i) => (a.status === 'rejected' ? [{ language: LANGUAGES[i]?.[1], why: a.reason }] : []));
-    if (failed.length === LANGUAGES.length) throw failed[0]?.why;
+    const answers = await Promise.allSettled(languages.map(([language]) => ask(video, language)));
+    const failed = answers.flatMap((a, i) => (a.status === 'rejected' ? [{ language: languages[i]?.[1], why: a.reason }] : []));
+    if (failed.length === languages.length) throw failed[0]?.why;
     return {
       found: answers.flatMap((a, i) => {
-        const [code = '', language = ''] = LANGUAGES[i] ?? [];
+        const [code = '', language = ''] = languages[i] ?? [];
         return (a.status === 'fulfilled' ? a.value : [])
           .filter((s) => s.key && readable(s) && !have.has(s.sourceKey))
           // Those made for this very file first, then the full ones, then what most people took.
@@ -185,11 +186,13 @@ export function createSubtitleSearch({ plex, sites, saved }) {
   }
 
   return {
-    /** @param {string} video @param {Look} look @param {boolean} [again] past what the sites said lately @returns {Promise<{ found: Found[], note: string }>} note: what went wrong for a site or a language */
-    async find(video, look, again = false) {
+    /** @param {string} video @param {Look} look @param {{ again?: boolean, only?: string }} [how] again: past what the sites said lately; only: one language, "arabic" or "english" @returns {Promise<{ found: Found[], note: string }>} note: what went wrong for a site or a language */
+    async find(video, look, { again = false, only = '' } = {}) {
+      const one = LANGUAGES.filter(([, language]) => language.toLowerCase() === only);
+      const languages = one.length ? one : [...LANGUAGES];
       const { item, media } = await look(false);
       const asked = await sites.ready();
-      return asked.length ? findAtSites(video, item, media, asked, again) : findAtPlex(video, media);
+      return asked.length ? findAtSites(video, item, media, asked, languages, again) : findAtPlex(video, media, languages);
     },
 
     /** Gets one. @param {string} video @param {string} id @param {Look} look @returns {Promise<{ media: Json, track: string }>} track: its number among the video's own */

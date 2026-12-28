@@ -218,6 +218,7 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
   const genres = [...new Set(films.flatMap((f) => f.Genre.map((/** @type {any} */ g) => g.tag)))].sort();
   /** Everything it was asked that changes something. @type {string[]} */
   const asked = [];
+  let session = '';
 
   /** As Plex lists a movie: only its first genres and people, and no word on HDR. @param {any} f */
   const brief = ({ hdr, imdb, Country, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
@@ -333,8 +334,11 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
       return void res.writeHead(200).end();
     }
     if (path === '/:/timeline') return void res.writeHead(200).end();
+    if (path === '/transcode/sessions') return say({ size: session ? 1 : 0, ...(session ? { TranscodeSession: [{ key: `/transcode/sessions/${session}`, videoDecision: 'copy', audioDecision: 'transcode', sourceVideoCodec: 'hevc', videoCodec: 'hevc', sourceAudioCodec: 'dca', audioCodec: 'eac3', audioChannels: 6, speed: 6.24, transcodeHwRequested: true }] } : {}) });
     if (path.startsWith(STREAM)) {
       const what = path.slice(STREAM.length);
+      if (what === 'start.m3u8') session = q.get('session') ?? '';
+      if (what === 'stop') session = '';
       // Not for a player it only knows as an LG TV.
       if (what === 'start.m3u8' && req.headers['x-plex-client-profile-name'] !== 'generic') return none(400);
       if (what === 'start.m3u8') return void res.writeHead(200).end(`#EXTM3U\n#EXT-X-STREAM-INF:PROGRAM-ID=1,BANDWIDTH=1\nsession/${q.get('session')}/base/index.m3u8\n`);

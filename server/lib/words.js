@@ -88,6 +88,9 @@ export function pictureCodec(media) {
 /** 2 → "stereo", 6 → "5.1". @param {number} n */
 export const channelsText = (n) => ({ 1: 'mono', 2: 'stereo', 6: '5.1', 7: '6.1', 8: '7.1' })[n] ?? '';
 
+/** "TrueHD", or Plex's own word for one that isn't known here. @param {unknown} codec */
+export const soundCodec = (codec) => SOUND_CODECS[/** @type {keyof typeof SOUND_CODECS} */ (String(codec ?? ''))] ?? String(codec ?? '').toUpperCase();
+
 /** "English TrueHD Atmos 7.1". @param {Json} s */
 export function soundText(s) {
   const codec = SOUND_CODECS[/** @type {keyof typeof SOUND_CODECS} */ (String(s.codec))] ?? '';

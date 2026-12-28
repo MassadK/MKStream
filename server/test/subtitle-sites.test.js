@@ -163,14 +163,17 @@ test('a search shows ten from one site and five from the other, with English amo
     find: async (/** @type {any} */ _about, /** @type {string} */ language) => Array.from({ length: has[language] ?? 0 }, (_, i) => ({ ref: `${language}${i}`, release: `R${i}`, hearingImpaired: false, forced: false, rough: false, exact: false, score: 100 - i })),
   });
   const look = async () => ({ item: { type: 'movie', title: 'Film' }, media: { Part: [{ Stream: [] }] } });
-  const count = async (/** @type {Record<string, number>} */ a, /** @type {Record<string, number>} */ b) => {
+  const count = async (/** @type {Record<string, number>} */ a, /** @type {Record<string, number>} */ b, only = '') => {
     const search = createSubtitleSearch({ plex: /** @type {any} */ ({ file: () => join(dir, 'none') }), sites: { ready: async () => [site('A', 10, a), site('B', 5, b)] }, saved: { add: async () => '' } });
-    const { found } = await search.find('1', look);
+    const { found } = await search.find('1', look, { only });
     return ['A', 'B'].flatMap((s) => ['Arabic', 'English'].map((l) => found.filter((f) => f.site === s && f.label === l).length));
   };
   assert.deepEqual(await count({ ar: 20, en: 30 }, { ar: 9, en: 9 }), [8, 2, 4, 1]);
   assert.deepEqual(await count({ ar: 3, en: 30 }, { ar: 0, en: 9 }), [3, 7, 0, 5]);
   assert.deepEqual(await count({ ar: 20, en: 0 }, { ar: 1, en: 1 }), [10, 0, 1, 1]);
+  // With one language, all the places are its own.
+  assert.deepEqual(await count({ ar: 20, en: 30 }, { ar: 9, en: 9 }, 'arabic'), [10, 0, 5, 0]);
+  assert.deepEqual(await count({ ar: 20, en: 30 }, { ar: 9, en: 9 }, 'english'), [0, 10, 0, 5]);
 });
 
 test('a site can be removed, with its password, and the other goes on', async () => {
