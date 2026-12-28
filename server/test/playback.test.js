@@ -126,6 +126,17 @@ test('a Matroska file gives its subtitles with an index and without one', async 
   await assert.rejects(openMatroska(join(dir, 'plex.json')), /can't be read/);
 });
 
+test('a damaged stretch in a file without an index costs only what is in it', async () => {
+  const bytes = film(false);
+  const second = bytes.indexOf(Buffer.from('1f43b675', 'hex'), bytes.indexOf(Buffer.from('1f43b675', 'hex')) + 4);
+  bytes.fill(0, second - 200, second);
+  await writeFile(join(dir, 'damaged.mkv'), bytes);
+  /** @type {number[]} */
+  const found = [];
+  await (await openMatroska(join(dir, 'damaged.mkv'))).read(3, 0, { found: (p) => found.push(p.s), go: () => true });
+  assert.ok(found.includes(60_500));
+});
+
 test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex converts it', async () => {
   const sounds = [{ id: 1, codec: 'truehd', languageCode: 'eng', channels: 8, selected: true }, { id: 2, codec: 'ac3', languageCode: 'eng', channels: 2, title: 'Commentary' }, { id: 3, codec: 'ac3', languageCode: 'eng', channels: 6 }];
   const [hd, talk, dolby] = sounds;

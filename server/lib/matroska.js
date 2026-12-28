@@ -17,6 +17,7 @@ const ID = {
   Cues: 0x1c53bb6b, CuePoint: 0xbb, CueTime: 0xb3, CueTrackPositions: 0xb7, CueTrack: 0xf7, CueClusterPosition: 0xf1, CueRelativePosition: 0xf0,
   Cluster: 0x1f43b675, Timestamp: 0xe7, SimpleBlock: 0xa3, BlockGroup: 0xa0, Block: 0xa1, BlockDuration: 0x9b,
 };
+const CLUSTER = Buffer.from('1f43b675', 'hex');
 const SUBTITLES = 17;
 const WINDOW = 256 * 1024;
 /** Enough for a line of text and what stands around it. */
@@ -221,12 +222,26 @@ export async function openMatroska(file) {
       return { s: place.s, e: p.e ? place.s + (p.e - p.s) : 0, data: p.data };
     }
 
+    /** Where the first cluster from here on begins, or the end of the file. @param {number} from */
+    async function nextCluster(from) {
+      for (let pos = from; pos < end; pos += WINDOW - CLUSTER.length + 1) {
+        const found = (await read(pos, WINDOW)).indexOf(CLUSTER);
+        if (found >= 0) return pos + found;
+      }
+      return end;
+    }
+
     /** Every packet of the track that begins in this part of the file. @param {Track} t @param {number} from @param {number} to @param {Reading} reading */
     async function through(t, from, to, { found, go }) {
       let time = 0;
       for (let pos = from; pos < to; ) {
         const e = await element(pos);
-        if (!e) return;
+        if (!e) {
+          // A damaged stretch: on from the next cluster that is whole.
+          if (!go()) return;
+          pos = await nextCluster(pos + 1);
+          continue;
+        }
         if (e.id === ID.Cluster) {
           if (!go()) return;
           pos = e.at;
