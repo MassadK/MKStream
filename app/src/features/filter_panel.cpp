@@ -31,7 +31,7 @@ FilterPanel::FilterPanel(app::Services& svc, data::MovieFilters f, data::MovieCh
   };
   add(kGenre, "All", f.genres);
   add(kYear, "Any", f.decades);
-  add(kQuality, "Any", f.qualities);
+  if (!f.qualities.empty()) add(kQuality, "Any", f.qualities);
   items_.push_back({kWatched, "", "Everything"});
   items_.push_back({kWatched, "no", "Not watched"});
   items_.push_back({kWatched, "yes", "Watched"});
@@ -102,7 +102,7 @@ ui::Rect FilterPanel::on_screen(size_t i) const {
 }
 
 void FilterPanel::update(ui::Ctx& c) {
-  items_[items_.size() - 2].name = total_ < 0 ? "Show" : total_ == 0 ? "Nothing fits" : "Show " + data::count_text(total_) + (total_ == 1 ? " movie" : " movies");
+  items_[items_.size() - 2].name = total_ < 0 ? "Show" : total_ == 0 ? "Nothing fits" : "Show " + data::counted(choice_.kind, total_);
   lay_out(c);
   if (follow_ && items_[focus_].group != kButtons) {
     const ui::Rect& r = rects_[focus_];
@@ -116,7 +116,8 @@ void FilterPanel::draw(ui::Ctx& c) {
   if (rects_.size() != items_.size()) return;
   ui::side_panel(c, kW, "Sort and filter");
   c.r.push_clip({kScreenW - kW, kTop - 8, kW, kBottom - kTop + 8});
-  for (size_t g = 0; g < kButtons; ++g) c.text.draw(c.r, {Font::Regular, 23, kMuted, 35}, kX, heads_[g] - scroll_.value(), kNames[g]);
+  for (size_t g = 0; g < kButtons; ++g)
+    if (heads_[g] > 0) c.text.draw(c.r, {Font::Regular, 23, kMuted, 35}, kX, heads_[g] - scroll_.value(), kNames[g]);
   for (size_t i = 0; i + 2 < items_.size(); ++i) {
     const ui::Rect r = on_screen(i);
     if (r.y > kBottom || r.y + r.h < kTop - 20) continue;
@@ -145,7 +146,7 @@ app::Outcome FilterPanel::press() {
         out.close = true;
         return out;
       }
-      choice_ = data::MovieChoice{.person = choice_.person};
+      choice_ = data::MovieChoice{.kind = choice_.kind, .person = choice_.person};
   }
   count();
   return out;

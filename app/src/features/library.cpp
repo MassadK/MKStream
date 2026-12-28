@@ -5,7 +5,7 @@
 
 #include "app/request.h"
 #include "features/filter_panel.h"
-#include "features/movie.h"
+#include "features/title.h"
 
 namespace features {
 
@@ -32,7 +32,7 @@ LibraryScreen::LibraryScreen(app::Services& svc, data::MovieChoice choice, std::
   grid_.gap_x = 20;
   grid_.gap_y = 30;
   grid_.cell_h = std::round(grid_.cell_w() * 1.5f);
-  app::request<data::MovieFilters>(svc_, alive_, {"/api/movies/filters"}, data::read_movie_filters, [this](data::MovieFilters f, const std::string&) { filters_ = std::move(f); });
+  app::request<data::MovieFilters>(svc_, alive_, {std::string(data::words(choice_.kind).api) + "/filters"}, data::read_movie_filters, [this](data::MovieFilters f, const std::string&) { filters_ = std::move(f); });
   load();
 }
 
@@ -89,6 +89,11 @@ void LibraryScreen::update(ui::Ctx& c) {
   backdrop_.show(head_.art);
   float x = kContentX;
   for (size_t i = 0; i < kChips; ++i) {
+    // Plex keeps the quality with each episode, not with a show.
+    if (i == kQuality && choice_.kind != data::Kind::Movies) {
+      chips_[i] = {x, kChipsY, 0, 0};
+      continue;
+    }
     const float w = c.text.measure({Font::Regular, 24, kSoft}, chip_text(i)) + 50;
     chips_[i] = {x, kChipsY, w, kChipH};
     x += w + 11;
@@ -96,17 +101,18 @@ void LibraryScreen::update(ui::Ctx& c) {
 }
 
 void LibraryScreen::draw(ui::Ctx& c) {
-  backdrop_.draw(c, 620);
+  backdrop_.draw(c);
   ui::clock(c, kContentRight, 36, 25);
   if (!head_.id.empty()) ui::movie_head(c, head_, 2);
-  else c.text.draw(c.r, {Font::SemiBold, 64, kWhite}, kContentX - 3, 66, person_.empty() ? "All movies" : person_);
+  else c.text.draw(c.r, {Font::SemiBold, 64, kWhite}, kContentX - 3, 66, person_.empty() ? data::words(choice_.kind).all : person_);
   if (!loaded_ || !problem_.empty()) {
-    if (head_.id.empty()) c.text.draw(c.r, {Font::Regular, 27, kMuted}, kContentX, 180, problem_.empty() ? "Getting your movies from Plex…" : problem_ + " Press OK to try again.", kContentW);
+    if (head_.id.empty()) c.text.draw(c.r, {Font::Regular, 27, kMuted}, kContentX, 180, problem_.empty() ? data::words(choice_.kind).getting : problem_ + " Press OK to try again.", kContentW);
     if (!loaded_) return;
   }
-  for (size_t i = 0; i < kChips; ++i) ui::pill(c, chips_[i], chip_text(i), false, on_chips_ && i == chip_, 24);
+  for (size_t i = 0; i < kChips; ++i)
+    if (chips_[i].w > 0) ui::pill(c, chips_[i], chip_text(i), false, on_chips_ && i == chip_, 24);
   const gfx::TextStyle count{Font::Regular, 24, kWhite, kChipH};
-  const std::string text = data::count_text(list_.total) + (list_.total == 1 ? " movie" : " movies") + (person_.empty() ? "" : " with " + person_);
+  const std::string text = data::counted(choice_.kind, list_.total) + (person_.empty() ? "" : " with " + person_);
   c.text.draw(c.r, count, kContentRight - c.text.measure(count, text), kChipsY, text);
   if (list_.items.empty()) {
     c.text.draw(c.r, {Font::Regular, 27, kMuted}, kContentX, kGridY + 20, "Nothing fits these choices. Open one of them above to change it.");
@@ -143,7 +149,7 @@ app::Outcome LibraryScreen::open_filter(size_t chip) {
 
 app::Outcome LibraryScreen::open_selected() {
   app::Outcome out;
-  if (focus_ < list_.items.size()) out.open = std::make_unique<MovieScreen>(svc_, list_.items[focus_]);
+  if (focus_ < list_.items.size()) out.open = title_page(svc_, list_.items[focus_]);
   return out;
 }
 
@@ -193,9 +199,10 @@ app::Outcome LibraryScreen::input(ui::Ctx&, const platform::Input& in) {
   if (!ui::arrow(in.action, way)) return out;
   if (on_chips_) {
     if (way == ui::Dir::Down && !list_.items.empty()) on_chips_ = false;
-    if (way == ui::Dir::Right && chip_ + 1 < kChips) ++chip_;
+    const auto shown = [&](size_t i) { return chips_[i].w > 0; };
+    if (way == ui::Dir::Right && chip_ + 1 < kChips) chip_ += shown(chip_ + 1) ? 1U : 2U;
     if (way == ui::Dir::Left) {
-      if (chip_ > 0) --chip_;
+      if (chip_ > 0) chip_ -= shown(chip_ - 1) ? 1U : 2U;
       else out.menu = !in.repeat;
     }
     return out;

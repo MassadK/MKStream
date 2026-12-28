@@ -59,6 +59,7 @@ add_library(mks_core STATIC
   src/data/movies.cpp
   src/data/picture_size.cpp
   src/data/seek.cpp
+  src/data/shows.cpp
   src/data/video_item.cpp
   src/data/worker.cpp
   src/gfx/path.cpp
@@ -85,12 +86,14 @@ add_executable(mkstream
   src/features/library.cpp
   src/features/match.cpp
   src/features/movie.cpp
-  src/features/movie_details.cpp
-  src/features/movies.cpp
   src/features/player.cpp
+  src/features/section.cpp
   src/features/service_menu.cpp
   src/features/settings.cpp
+  src/features/show.cpp
   src/features/sign_in.cpp
+  src/features/title.cpp
+  src/features/title_details.cpp
   src/features/welcome.cpp
   src/gfx/icons.cpp
   src/gfx/renderer.cpp
@@ -102,11 +105,12 @@ add_executable(mkstream
   src/platform/video.cpp
   src/platform/window.cpp
   src/ui/draw.cpp
-  src/ui/movies.cpp)
+  src/ui/movies.cpp
+  src/ui/people.cpp)
 target_compile_options(mkstream PRIVATE ${MKS_WARNINGS})
 target_compile_definitions(mkstream PRIVATE MKS_APP_ID="com.massadk.mkstream")
 # Every build has a new version: only the files that show it are compiled again for it.
-set_property(SOURCE src/app/app.cpp src/features/movies.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
+set_property(SOURCE src/app/app.cpp src/features/section.cpp APPEND PROPERTY COMPILE_DEFINITIONS MKS_VERSION="${MKS_BUILD_VERSION}")
 target_link_libraries(mkstream PRIVATE mks_core PkgConfig::SDL2 PkgConfig::GLES2 PkgConfig::FREETYPE PkgConfig::TURBOJPEG ${CMAKE_DL_LIBS})
 
 if (MKS_WEBOS)
@@ -132,6 +136,7 @@ else ()
     tests/test_picture_size.cpp
     tests/test_seek.cpp
     tests/test_service_menu.cpp
+    tests/test_shows.cpp
     tests/test_strip.cpp
     tests/test_text.cpp
     tests/test_worker.cpp

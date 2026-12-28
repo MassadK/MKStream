@@ -14,8 +14,17 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - `app/sections` lists the menu: a new section is one line there and a module in `features`. Screens ask to move with
   `app::Outcome`; only `app.cpp` changes the stack. What must reach the PC in order (progress) goes through
   `Services::orderly`.
-- `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every movie id goes through `movies.find()`, so
-  a library that wasn't chosen is never served. Plex addresses and tokens never reach the TV: pictures are `/pic/…`.
+- `features/section` is the start of Movies, TV shows and Anime alike (`data::Kind` says which); `features/title` picks the
+  page behind a card, `movie` or `show`. The player goes on to the next episode by itself: same screen, new `VideoItem`.
+- Films and shows share `server/lib/shelf.js` (lists, rows, filters), `details.js`, `playback.js` (videos, progress, intro
+  and credits) and `matching.js`. `movies.js`/`movie.js` and `shows.js`/`show.js` hold only what differs. Anime is not a
+  library: it is the anime shows and films of every chosen one. A library marked anime stays out of TV shows.
+- `server/lib/plex.js` is the only line to Plex and holds the sign-in. Every id goes through `movies.find()` or
+  `shows.find()`, so a library that wasn't chosen is never served. Plex addresses and tokens never reach
+  the TV: pictures are `/pic/…`.
+- The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
+  details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
+  Japan) and keeps the owner's corrections.
 - The TV talks only to the PC (port 48190). The main thread never waits for the network: `data::Worker` runs the
   request and hands the answer back, guarded by `data::Alive`.
 

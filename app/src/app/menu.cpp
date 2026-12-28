@@ -13,7 +13,8 @@ struct Entry {
   const char* icon;
   const char* name;
 };
-constexpr Entry kEntries[] = {{Section::Movies, "movies", "Movies"}, {Section::Settings, "settings", "Settings"}};
+constexpr Entry kEntries[] = {
+    {Section::Movies, "movies", "Movies"}, {Section::Shows, "shows", "TV shows"}, {Section::Anime, "anime", "Anime"}, {Section::Settings, "settings", "Settings"}};
 constexpr int kCount = sizeof(kEntries) / sizeof(kEntries[0]);
 constexpr float kStep = 93, kIcon = 34, kOpenW = 428;
 constexpr float kTop = (kScreenH - kStep * kCount) / 2 + (kStep - 70) / 2;
@@ -33,9 +34,7 @@ void Menu::draw(ui::Ctx& c) const {
     const Color dark = hex(0x0c0f10);
     c.r.rect({0, 0, 470, kScreenH}, dark);
     c.r.gradient({470, 0, kScreenW - 470, kScreenH}, ui::Dir::Right, {{0, dark}, {0.12f, dark.with_alpha(204)}, {0.5f, dark.with_alpha(89)}, {1, dark.with_alpha(89)}});
-    c.r.rect({40, 63, 46, 46}, kWhite, 13);
-    c.icons.draw(c.r, "play", {51, 74, 24, 24}, kBackground);
-    c.text.draw(c.r, {Font::SemiBold, 34, kWhite, 46}, 102, 63, "MKStream");
+    ui::app_name(c, 44, 64, 46);
     if (leaving_) c.text.draw(c.r, {Font::Regular, 23, kMuted}, 46, 980, "Press Back again to leave");
   }
   for (int i = 0; i < kCount; ++i) {

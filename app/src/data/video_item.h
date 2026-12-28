@@ -1,4 +1,4 @@
-// A video to play, as the PC describes it: a movie, one of its extras, or the test video.
+// A video to play, as the PC describes it: a movie, an episode, one of their extras, or the test video.
 #pragma once
 
 #include <cstdint>
@@ -12,14 +12,25 @@ struct SubtitleTrack {
   std::string path, label;
 };
 
+// The episode after this one.
+struct NextEpisode {
+  std::string play;                // where the PC describes it as a video ("" for none)
+  std::string title, line, about;  // "6. Nine Days of Light", "Season 2, 50min"
+  std::string picture;
+};
+
 struct VideoItem {
   std::string title, path;
+  std::string line;           // under the title: "S2 E5, The Window Across"
   std::string progress;       // where the PC is told how far it got ("" for none)
   std::string note;           // something to know before watching ("" for none)
   int width = 0, height = 0;  // 0 when the PC doesn't know: the TV's player says
   int64_t duration_ms = 0;    // the same
   int64_t resume_ms = 0;      // where it was left
   std::vector<SubtitleTrack> subtitles;
+  int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it
+  int64_t credits_ms = 0;                      // where the credits begin, 0 the same
+  NextEpisode next;
 };
 
 // path is "" when the answer can't be read.

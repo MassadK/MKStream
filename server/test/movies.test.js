@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../app.js';
-import { searches } from '../lib/movie.js';
+import { isAnime } from '../lib/anime.js';
+import { searches } from '../lib/matching.js';
 import { createPlex } from '../lib/plex.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
-import { lengthText, scores, watchedText } from '../lib/words.js';
+import { imdbScore, lengthText, watchedText } from '../lib/words.js';
 
 const { server: plexServer, films, asked } = createPretendPlex();
 let dir = '';
@@ -58,7 +59,7 @@ test('signing in with a code, then nothing is shown until libraries are chosen',
 
 test('the picker lists movie and TV libraries, and only a chosen one is used', async () => {
   const { libraries } = await get('/api/libraries');
-  assert.deepEqual(libraries.map((/** @type {any} */ l) => [l.name, l.count, l.shown]), [['Movies', 18, false], ['TV shows', 3, false], ['Anime', 3, false], ['Home videos', 3, false]]);
+  assert.deepEqual(libraries.map((/** @type {any} */ l) => [l.name, l.count, l.shown]), [['Movies', 18, false], ['TV shows', 7, false], ['Anime', 6, false], ['Home videos', 3, false]]);
   await post('/api/libraries', { shown: ['1', '3', '77'], anime: ['3', '2'] });
   const again = (await get('/api/libraries')).libraries;
   assert.deepEqual(again.map((/** @type {any} */ l) => [l.shown, l.anime]), [[true, false], [false, false], [true, true], [false, false]]);
@@ -67,14 +68,42 @@ test('the picker lists movie and TV libraries, and only a chosen one is used', a
   assert.equal((await post('/api/movies/999/watched', { watched: true })).status, 404);
 });
 
-test('rows: going on, this week, this month, before; a genre has its own', async () => {
+test('rows: going on, this week, this month, before, then genres', async () => {
   const all = await get('/api/movies/rows');
-  assert.deepEqual(all.rows.map((/** @type {any} */ r) => [r.title, r.note]), [['Continue watching', '1 movie'], ['This week', '8 movies'], ['This month', '4 movies'], ['Added before that', 'The newest of them']]);
-  assert.ok(all.tabs.includes('Sci-Fi'));
-  const crime = await get('/api/movies/rows?tab=Crime');
+  assert.deepEqual(all.rows.slice(0, 5).map((/** @type {any} */ r) => [r.title, r.note]), [['Continue watching', '1 movie'], ['This week', '8 movies'], ['This month', '4 movies'], ['Added before that', 'The newest of them'], ['Drama', '10 movies']]);
   // Crime is Cold Harbor Lights' fourth genre: Plex's list doesn't name it.
-  assert.ok(titles(crime.rows[0]).includes('Cold Harbor Lights'));
-  assert.ok(!titles(crime.rows[2]).includes('Cold Harbor Lights'));
+  assert.deepEqual(titles(await get('/api/movies?genre=Crime&sort=name')), ['Cold Harbor Lights', 'Desert Vacancy', 'Night Freight', 'The Locksmith Knows']);
+  assert.ok(!all.rows.some((/** @type {any} */ r) => r.title === 'Family'), 'too few for a row');
+});
+
+test("the score is always IMDb's, also where Plex's list names another site's", async () => {
+  const { items } = await get('/api/movies');
+  assert.equal(items.length, 18);
+  for (const i of items) assert.equal(i.rating, /** @type {any} */ (films.find((f) => f.ratingKey === i.id)).imdb.toFixed(1), i.title);
+  assert.equal(imdbScore({ audienceRating: 9.6, audienceRatingImage: 'rottentomatoes://image.rating.upright', rating: 9 }), '');
+  assert.equal(imdbScore({ rating: 7, ratingImage: 'imdb://image.rating' }), '7.0');
+});
+
+test('anime films are recognized in a normal library, and can be corrected', async () => {
+  assert.deepEqual(titles(await get('/api/movies?genre=Anime')), ['Desert Vacancy']);
+  assert.deepEqual([(await get('/api/movies/118')).anime, (await get('/api/movies/101')).anime], [true, false]);
+  await post('/api/movies/118/anime', { anime: false });
+  await post('/api/movies/101/anime', { anime: true });
+  assert.deepEqual(titles(await get('/api/movies?genre=Anime')), ['Cold Harbor Lights']);
+  assert.equal((await get('/api/movies/101')).facts[0], 'Anime');
+  await post('/api/movies/118/anime', { anime: true });
+  await post('/api/movies/101/anime', { anime: false });
+  assert.equal((await post('/api/movies/999/anime', { anime: true })).status, 404);
+  assert.ok(isAnime({ genres: ['Anime'], countries: [] }) && isAnime({ library: { anime: true }, genres: [], countries: [] }));
+  assert.ok(!isAnime({ genres: ['Animation'], countries: ['France'] }));
+});
+
+test('a film library marked as anime stays out of the Movies lists, but its films open', async () => {
+  await post('/api/libraries', { shown: ['1', '3', '4'], anime: ['3', '4'] });
+  assert.equal((await get('/api/movies')).total, 18);
+  assert.equal((await fetch(`${base}/api/movies/999/watched`, { method: 'POST', body: '{"watched":false}' })).status, 200);
+  await post('/api/libraries', { shown: ['1', '3'], anime: ['3'] });
+  assert.equal((await fetch(`${base}/api/movies/999`)).status, 404);
 });
 
 test('a card has what a poster needs', async () => {
@@ -100,11 +129,10 @@ test("a movie's page", async () => {
   const m = await get('/api/movies/101');
   assert.deepEqual([m.resumeMs, m.directors, m.trailer, m.collection.name, m.age], [2_400_000, ['Ines Varga'], '0', 'Harbor stories', 'PG-13']);
   assert.deepEqual(titles(m.collection), ['A Sailor for Winter', 'Cold Harbor Lights', 'Nine Mile Lamp']);
-  assert.deepEqual(m.scores, ['IMDb 7.7', 'Rotten Tomatoes 88% (critics)']);
+  assert.deepEqual([m.rating, m.anime], ['7.7', false]);
   assert.deepEqual(m.file.slice(0, 4), [['Picture', '4K, HDR10, HEVC'], ['Sound', 'English 5.1, French stereo'], ['Subtitles', 'English, Arabic, French'], ['Size', '9.4 GB']]);
   assert.equal(m.fileName, 'Cold Harbor Lights.mp4');
   assert.equal(m.cast.at(-1).role, 'Director');
-  assert.ok(m.similar.length > 3 && !titles({ items: m.similar }).includes(m.title));
 });
 
 test('pictures come at the size asked, and are kept', async () => {
@@ -172,5 +200,4 @@ test('words', () => {
   assert.equal(watchedText(1, 1_741_000_000), 'Once, in March 2025');
   assert.deepEqual(searches('Blade Runner 2049', 2026), [{ title: 'Blade Runner 2049', year: '' }]);
   assert.deepEqual(searches(' 1917 ', 2026), [{ title: '1917', year: '' }]);
-  assert.deepEqual(scores({ audienceRating: 9.1, audienceRatingImage: 'rottentomatoes://image.rating.upright' }), ['Rotten Tomatoes 91% (audience)']);
 });

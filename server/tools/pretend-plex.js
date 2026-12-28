@@ -1,4 +1,4 @@
-// A pretend Plex server with invented movies, for the tests and for trying the app without a real one:
+// A pretend Plex server with invented movies and shows, for the tests and for trying the app without a real one:
 //   node server/tools/pretend-plex.js [folder with p_*.jpg posters and h_*.jpg artwork]
 // It answers the way Plex does, shortened lists included, and remembers every change it was asked to make.
 import { readFile } from 'node:fs/promises';
@@ -30,8 +30,100 @@ const FILMS = [
   ['Thirteen Floors Down', 2015, ['Horror', 'Mystery'], 6.4, 90, '1080', false, 'stairs', 'g4', 'The building has twelve floors.'],
   ['One Match Left', 2020, ['Thriller', 'Drama'], 7.0, 120, '1080', false, 'match', 'g5', 'A cabin, a storm, and a single match.'],
   ['Twenty Moons', 2009, ['Sci-Fi', 'Family'], 7.3, 200, 'sd', false, 'moonp', 's_astro', 'A girl counts the moons, and one night there is one too many.'],
-  ['Desert Vacancy', 1998, ['Comedy', 'Crime'], 6.7, 300, '720', false, 'motel', 'e5', 'A motel with no guests, no road and a very full register.'],
+  ['Desert Vacancy', 1998, ['Animation', 'Comedy', 'Crime'], 6.7, 300, '720', false, 'motel', 'e5', 'A motel with no guests, no road and a very full register.'],
 ];
+
+// title, year, genres, rating, library (2 TV shows, 3 Anime), episodes in each season, days since the last came, poster, art, summary
+/** @type {[string, number, string[], number, string, number[], number, string, string, string][]} */
+const SHOWS = [
+  ['Glass District', 2022, ['Mystery', 'Drama'], 8.6, '2', [8, 10, 8], 0, 'glass', 'h_glass', 'In a tower where every window faces another, a night cleaner starts keeping notes on the people she sees.'],
+  ['Nine Mile Lamp', 2020, ['Drama', 'Mystery'], 7.9, '2', [6, 6, 6, 6, 6], 0, 'light', 'h_cold', 'The lamp can be seen for nine miles. Every season somebody follows it home.'],
+  ['The Field Door', 2026, ['Fantasy', 'Drama'], 8.0, '2', [2], 3, 'door', 'h_cloud', 'A door stands in a field. On some mornings it is open.'],
+  ['The Understudy', 2025, ['Comedy', 'Drama'], 7.4, '2', [10, 2], 6, 'stage', 'g3', 'He knows every part in the play except his own.'],
+  ['Desert Vacancy', 2021, ['Comedy', 'Crime'], 7.1, '2', [8, 8, 8, 3], 12, 'motel', 'e5', 'A motel with no guests, no road and a very full register.'],
+  ['Night Freight', 2018, ['Crime', 'Drama'], 8.2, '2', [10, 10], 60, 'night', 's_night2', 'The 2:14 has never carried passengers. Every week it has one more.'],
+  ['Twenty Moons', 2017, ['Sci-Fi', 'Drama'], 7.7, '2', [12], 200, 'moonp', 's_astro', 'A girl counts the moons, and one night there is one too many.'],
+  ['Comet Homeroom', 2026, ['Animation', 'Slice of life'], 8.8, '3', [9], 0, 'a1', 'h_comet', 'The astronomy club has one telescope, three members and eleven nights until the comet.'],
+  ['Cloud Post Office', 2025, ['Animation', 'Slice of life'], 8.4, '3', [12, 12], 1, 'a2', 'h_cloud', 'Letters that were never sent end up above the clouds. Someone still has to deliver them.'],
+  ['Ash Road Ronin', 2024, ['Animation', 'Action'], 8.7, '3', [18], 4, 'a3', 'r_ronin', 'He sold his sword for a map. The map only shows where he has already been.'],
+  ['Lanterns After Rain', 2026, ['Animation', 'Drama'], 0, '3', [3], 4, 'a4', 'g5', 'Every lantern on the hill belongs to someone who said they would be back.'],
+  ['Signal Runner Zero', 2023, ['Animation', 'Sci-Fi'], 8.1, '3', [6], 20, 'a5', 'r_signal', 'The network is down, so the messages go on foot.'],
+  ['Moon Lake Inn', 2019, [], 0, '3', [4], 90, 'a6', 'r_inn', ''],
+];
+const STILLS = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6', 'g1', 'g2', 'g4', 'g6'];
+const NAMES = ['The First Window', 'Floor Fourteen', 'Night Shift Rules', 'A Key Nobody Cut', 'The Window Across', 'Nine Days of Light', 'The Elevator Stops', 'What the Cleaner Saw', 'Every Light but One', 'The Long Corridor', 'Someone Upstairs', 'Morning, Finally'];
+const LINES = ['The night crew has nine rules. Mara breaks the first one early.', 'A key turns up that opens a floor nobody has heard of.', 'The same light on the fourteenth floor has been on for nine days.', 'Mara takes the elevator up and finds the door already open.'];
+
+/** A show and its episodes, as Plex describes them. @param {number} i */
+function show(i) {
+  const [title, year, genres, rating, library, seasons, days, poster, art, summary] = /** @type {(typeof SHOWS)[number]} */ (SHOWS[i]);
+  const id = 2001 + i;
+  const now = Math.floor(Date.now() / 1000);
+  const count = seasons.reduce((n, x) => n + x, 0);
+  const anime = library === '3';
+  let n = 0;
+  const episodes = seasons.flatMap((many, s) =>
+    Array.from({ length: many }, (_, e) => {
+      const at = n++;
+      const key = 30_000 + i * 200 + at;
+      const duration = (anime ? 24 : 47 + (e % 5)) * 60_000;
+      return {
+        ratingKey: String(key),
+        key: `/library/metadata/${key}`,
+        type: 'episode',
+        title: anime && title !== 'Cloud Post Office' ? `Episode ${e + 1}` : NAMES[e % NAMES.length],
+        summary: LINES[e % LINES.length],
+        index: e + 1,
+        parentIndex: s + 1,
+        parentRatingKey: String(20_000 + i * 20 + s + 1),
+        grandparentRatingKey: String(id),
+        parentTitle: `Season ${s + 1}`,
+        grandparentTitle: title,
+        duration,
+        // One a week, the last one `days` ago.
+        addedAt: now - days * DAY - (count - 1 - at) * 7 * DAY - 60,
+        originallyAvailableAt: `${year + s}-03-0${1 + (e % 9)}`,
+        thumb: `/library/metadata/${key}/thumb/1?${STILLS[(at + i) % STILLS.length]}`,
+        Marker: [{ type: 'intro', startTimeOffset: 4000, endTimeOffset: 20_000 }, { type: 'credits', startTimeOffset: duration - 90_000, endTimeOffset: duration, final: true }],
+        Media: [{
+          videoResolution: anime ? '1080' : '4k', videoCodec: 'hevc', audioCodec: 'eac3', width: 1280, height: 720, container: 'mp4',
+          Part: [{
+            key: `/library/parts/${key}/1/file.mp4`, file: `D:\\TV\\${title}\\Season ${s + 1}\\${title} s${s + 1}e${e + 1}.mkv`, size: 2_100_000_000,
+            Stream: [
+              { id: key * 10, streamType: 1, codec: 'hevc' },
+              { id: key * 10 + 1, streamType: 2, codec: 'eac3', language: anime ? 'Japanese' : 'English', languageCode: anime ? 'jpn' : 'eng', channels: 6, selected: true },
+              { id: key * 10 + 2, streamType: 3, codec: 'srt', language: 'Arabic', languageCode: 'ara', key: `/library/streams/${key * 10 + 2}?ar` },
+            ],
+          }],
+        }],
+      };
+    }),
+  );
+  return {
+    episodes,
+    library,
+    ratingKey: String(id),
+    key: `/library/metadata/${id}/children`,
+    guid: `plex://show/${id}`,
+    type: 'show',
+    title,
+    summary,
+    year,
+    contentRating: 'TV-14',
+    addedAt: now - days * DAY - count * 7 * DAY,
+    updatedAt: 1000,
+    imdb: rating,
+    audienceRating: 9.4,
+    audienceRatingImage: 'rottentomatoes://image.rating.upright',
+    childCount: seasons.length,
+    leafCount: count,
+    thumb: `/library/metadata/${id}/thumb/1?p_${poster}`,
+    art: `/library/metadata/${id}/art/1?${art}`,
+    Genre: genres.map((tag) => ({ tag })),
+    Country: [{ tag: anime ? 'Japan' : 'Norway' }],
+    Role: ['Ada Moreau', 'Joe Tan', 'Lena Sorel', 'Ruth Bell', 'Sami Aziz', 'Milo Brandt'].map((tag, x) => ({ id: 820 + x, tag, role: ['Mara', 'The night guard', 'Ida', 'Floor nine', 'The super', 'A voice'][x], thumb: `https://faces.test/c${x + 1}.jpg` })),
+  };
+}
 
 /** @param {number} i @param {number} total */
 function film(i, total) {
@@ -49,8 +141,11 @@ function film(i, total) {
     summary,
     year: Math.max(1950, year - round * 3),
     duration: (95 + ((i * 7) % 50)) * 60_000,
-    audienceRating: Math.max(1, rating - round * 0.2),
-    audienceRatingImage: 'imdb://image.rating',
+    // Some lists name another site's score: IMDb's is then only in the full details.
+    audienceRating: i % 3 ? 9.6 : Math.max(1, rating - round * 0.2),
+    audienceRatingImage: i % 3 ? 'rottentomatoes://image.rating.upright' : 'imdb://image.rating',
+    imdb: Math.max(1, rating - round * 0.2),
+    Country: [{ tag: title === 'Desert Vacancy' ? 'Japan' : 'Norway' }],
     contentRating: 'PG-13',
     tagline: 'Somebody has to turn it off.',
     addedAt: Math.floor(Date.now() / 1000) - days * DAY - round * 400 * DAY - (total - i),
@@ -80,12 +175,23 @@ function film(i, total) {
   };
 }
 
-/** @param {{ movies?: number, pictures?: string }} [options] @returns {{ server: import('node:http').Server, films: Record<string, any>[], asked: string[] }} */
+/** @param {{ movies?: number, pictures?: string }} [options] @returns {{ server: import('node:http').Server, films: Record<string, any>[], shows: ReturnType<typeof show>[], asked: string[] }} */
 export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
   /** @type {Record<string, any>[]} */
   const films = Array.from({ length: movies }, (_, i) => film(i, movies));
   if (films[0]) Object.assign(films[0], { viewOffset: 2_400_000, lastViewedAt: 2000 });
   for (const i of [1, 14]) if (films[i]) Object.assign(films[i], { viewCount: 1, lastViewedAt: 1_741_000_000 });
+  const shows = SHOWS.map((_, i) => show(i));
+  /** Marks the first ones as seen, a minute apart. @param {number} i @param {number} many @param {number} [left] how far the next one got */
+  const see = (i, many, left = 0) => {
+    const { episodes } = /** @type {{ episodes: Record<string, any>[] }} */ (shows[i]);
+    episodes.slice(0, many).forEach((e, n) => Object.assign(e, { viewCount: 1, lastViewedAt: 5000 + i + n * 60 }));
+    if (left) Object.assign(episodes[many] ?? {}, { viewOffset: left, lastViewedAt: 9000 });
+  };
+  see(0, 12, 1_620_000);
+  see(1, 30);
+  see(5, 3);
+  see(8, 20, 180_000);
   const COLLECTION = { id: 700, tag: 'Harbor stories' };
   for (const i of [0, 7, 8]) if (films[i]) films[i].Collection = [COLLECTION];
   const genres = [...new Set(films.flatMap((f) => f.Genre.map((/** @type {any} */ g) => g.tag)))].sort();
@@ -93,7 +199,11 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
   const asked = [];
 
   /** As Plex lists a movie: only its first genres and people, and no word on HDR. @param {any} f */
-  const brief = ({ hdr, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
+  const brief = ({ hdr, imdb, Country, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
+  const seenIn = (/** @type {any} */ s) => s.episodes.filter((/** @type {any} */ e) => e.viewCount).length;
+  const briefShow = (/** @type {any} */ { episodes, library, imdb, Country, ...s }) => ({ ...s, viewedLeafCount: seenIn({ episodes }), Genre: s.Genre.slice(0, 2), Role: s.Role.slice(0, 3) });
+  const briefEpisode = (/** @type {any} */ { Marker, ...e }) => ({ ...e, Media: e.Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
+  const kindsOf = (/** @type {string} */ library) => [...new Set(shows.filter((s) => s.library === library).flatMap((s) => s.Genre.map((g) => g.tag)))].sort();
   const extras = [['Trailer', 'trailer', 't4', 130], ['On the set', 'behindTheScenes', 't5', 1080], ['Deleted scenes', 'deletedScene', 't6', 540], ['The ending', 'featurette', 't2', 720]].map(([title, subtype, thumb, s], i) => ({
     ratingKey: String(5000 + i), title, subtype, duration: Number(s) * 1000, thumb: `/library/metadata/${5000 + i}/thumb/1?${thumb}`, Media: [{ width: 1280, height: 720, Part: [{ key: `/library/parts/${5000 + i}/1/file.mp4` }] }],
   }));
@@ -110,14 +220,35 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       const one = (/** @type {string} */ key, /** @type {string} */ title, /** @type {string} */ type) => ({ key, title, type, agent: 'tv.plex.agents.movie', language: 'en-US', contentChangedAt: 1 });
       return say({ Directory: [one('1', 'Movies', 'movie'), one('2', 'TV shows', 'show'), one('3', 'Anime', 'show'), one('4', 'Home videos', 'movie'), one('5', 'Music', 'artist')] });
     }
-    const section = /^\/library\/sections\/(\d+)\/(all|genre)$/.exec(path);
+    const section = /^\/library\/sections\/(\d+)\/(all|genre|country|onDeck)$/.exec(path);
+    if (section && (section[1] === '2' || section[1] === '3')) {
+      const theirs = shows.filter((s) => s.library === section[1]);
+      const kinds = kindsOf(section[1]);
+      const page = (/** @type {any[]} */ all) => {
+        const from = Number(q.get('X-Plex-Container-Start') ?? 0);
+        return say({ totalSize: all.length, Metadata: all.slice(from, from + Number(q.get('X-Plex-Container-Size') ?? all.length)) });
+      };
+      if (section[2] === 'genre') return say({ Directory: kinds.map((title, i) => ({ key: String(i + 1), title })) });
+      if (section[2] === 'country') return say({ Directory: [{ key: '1', title: 'Japan' }] });
+      if (section[2] === 'onDeck') {
+        const next = theirs.filter((s) => s.episodes.some((/** @type {any} */ e) => e.viewCount || e.viewOffset)).map((s) => s.episodes.find((/** @type {any} */ e) => !e.viewCount));
+        return say({ Metadata: next.filter((e) => e !== undefined).map(briefEpisode) });
+      }
+      if (q.get('type') === '4') return page(theirs.flatMap((s) => s.episodes).sort((a, b) => b.addedAt - a.addedAt).map(briefEpisode));
+      return page(theirs.filter((s) => {
+        const [genre, country, actor] = [q.get('genre'), q.get('country'), q.get('actor')];
+        return (!genre || s.Genre.some((g) => g.tag === kinds[Number(genre) - 1])) && (!country || s.Country[0]?.tag === 'Japan') && (!actor || s.Role.some((r) => String(r.id) === actor));
+      }).map(briefShow));
+    }
     if (section) {
       if (section[2] === 'genre') return say({ Directory: genres.map((title, i) => ({ key: String(i + 1), title })) });
+      if (section[2] === 'country') return say({ Directory: [{ key: '1', title: 'Japan' }, { key: '2', title: 'Norway' }] });
       if (section[1] !== '1') return say({ totalSize: 3, Metadata: section[1] === '4' && q.get('X-Plex-Container-Size') !== '0' ? [{ ...brief(film(0, 1)), ratingKey: '999', title: 'Private one' }] : [] });
       const has = (/** @type {any[] | undefined} */ tags, /** @type {string} */ id) => (tags ?? []).some((t) => String(t.id) === id);
       const some = films.filter((f) =>
         [...q].every(([k, v]) => {
           if (k === 'genre') return f.Genre.some((/** @type {any} */ g) => g.tag === genres[Number(v) - 1]);
+          if (k === 'country') return f.Country[0].tag === (v === '1' ? 'Japan' : 'Norway');
           if (k === 'hdr') return f.hdr;
           if (k === 'actor') return has(f.Role, v);
           if (k === 'director') return has(f.Director, v);
@@ -127,8 +258,15 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       const from = Number(q.get('X-Plex-Container-Start') ?? 0);
       return say({ totalSize: some.length, Metadata: some.slice(from, from + Number(q.get('X-Plex-Container-Size') ?? some.length)).map(brief) });
     }
+    const details = (/** @type {any} */ { hdr, imdb, episodes, library, ...f }) => ({ ...f, Rating: [...(imdb ? [{ image: 'imdb://image.rating', type: 'audience', value: imdb }] : []), { image: 'rottentomatoes://image.rating.ripe', type: 'critic', value: 8.8 }] });
+    const several = /^\/library\/metadata\/(\d+(?:,\d+)+)$/.exec(path)?.[1]?.split(',');
+    if (several) return say({ Metadata: [...films, ...shows].filter((x) => several.includes(x.ratingKey)).map(details) });
+    const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(path);
+    if (leaves) return say({ Metadata: shows.find((s) => s.ratingKey === leaves[1])?.episodes.map(briefEpisode) ?? [] });
     const one = /^\/library\/metadata\/(\d+)(?:\/(matches|match))?$/.exec(path);
-    const f = one && films.find((x) => x.ratingKey === one[1]);
+    const episode = one && shows.flatMap((s) => s.episodes).find((e) => e.ratingKey === one[1]);
+    if (episode) return say({ Metadata: [episode] });
+    const f = one && [...films, ...shows].find((x) => x.ratingKey === one[1]);
     if (one && !f) return none();
     if (one?.[2] === 'matches') {
       const typed = q.get('title');
@@ -139,9 +277,20 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
       Object.assign(f, { guid: q.get('guid'), title: q.get('name') });
       return void res.writeHead(200).end();
     }
-    if (f) return say({ Metadata: [{ ...f, hdr: undefined, Rating: [{ image: 'imdb://image.rating', type: 'audience', value: f.audienceRating }, { image: 'rottentomatoes://image.rating.ripe', type: 'critic', value: 8.8 }], Extras: { Metadata: extras } }] });
+    if (f) return say({ Metadata: [{ ...details(f), Extras: { Metadata: extras } }] });
 
-    if (path === '/:/scrobble' || path === '/:/unscrobble' || path === '/:/timeline') return void res.writeHead(200).end();
+    if (path === '/:/scrobble' || path === '/:/unscrobble') {
+      // A show or a season marks all of its episodes.
+      const key = q.get('key') ?? '';
+      for (const s of shows) for (const e of /** @type {Record<string, any>[]} */ (s.episodes)) {
+        if (![e.ratingKey, e.parentRatingKey, e.grandparentRatingKey].includes(key)) continue;
+        delete e.viewOffset;
+        if (path === '/:/scrobble') Object.assign(e, { viewCount: (e.viewCount ?? 0) + 1, lastViewedAt: Math.floor(Date.now() / 1000) });
+        else delete e.viewCount;
+      }
+      return void res.writeHead(200).end();
+    }
+    if (path === '/:/timeline') return void res.writeHead(200).end();
     if (path === '/photo/:/transcode') {
       const name = /([\w]+)(?:\.jpg)?$/.exec(q.get('url') ?? '')?.[1] ?? '';
       const bytes = (pictures && (await readFile(join(pictures, `${name}.jpg`)).catch(() => null))) || (await readFile(join(SAMPLE, 'sample.jpg')));
@@ -157,7 +306,7 @@ export function createPretendPlex({ movies = 18, pictures = '' } = {}) {
     }
     none();
   });
-  return { server, films, asked };
+  return { server, films, shows, asked };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

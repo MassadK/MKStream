@@ -10,6 +10,7 @@
 #include "data/seek.h"
 #include "features/service_menu.h"
 #include "theme/text_util.h"
+#include "ui/movies.h"
 
 namespace features {
 
@@ -22,6 +23,8 @@ constexpr float kCommitMs = 700;   // the video jumps this long after the last l
 constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
 constexpr float kReportMs = 10'000;
+constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
+constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
 constexpr float kBarY = 808, kBarH = 10;
 constexpr float kSubtitleBottom = 1010, kSubtitleBottomControls = 760, kSubtitleBottomMoving = 960;
 }  // namespace
@@ -69,6 +72,68 @@ void PlayerScreen::start(int64_t at_ms) {
   svc_.video.start(url, item_.width, item_.height, at_ms, true);
 }
 
+void PlayerScreen::go_on(data::VideoItem next) {
+  report("stopped");
+  svc_.video.stop();
+  // The same subtitles as before: their language, or none.
+  const std::string label = track_ < 0 ? "" : item_.subtitles[static_cast<size_t>(track_)].label;
+  const bool off = track_ < 0 && !item_.subtitles.empty();
+  item_ = std::move(next);
+  cues_.clear();
+  track_ = -1;
+  pending_ = -1;
+  controls_ = on_bar_ = intro_left_ = was_playing_ = false;
+  next_ = Next::Not;
+  next_asked_ = next_wanted_ = false;
+  next_video_.reset();
+  next_problem_.clear();
+  if (!off && !item_.subtitles.empty()) {
+    int pick = 0;
+    for (size_t i = item_.subtitles.size(); i-- > 0;)
+      if (item_.subtitles[i].label == label) pick = static_cast<int>(i);
+    choose_subtitles(pick);
+  }
+  start(item_.resume_ms);
+}
+
+void PlayerScreen::follow_episode(ui::Ctx& c) {
+  const auto& v = svc_.video;
+  if (item_.next.play.empty()) return;
+  const int64_t at = v.position_ms();
+  const bool credits = item_.credits_ms > 0 && at >= item_.credits_ms;
+  if (!v.ended() && !credits) {
+    // Moved back into the episode.
+    next_ = Next::Not;
+    return;
+  }
+  const bool begins = v.ended() ? next_ != Next::Shown : next_ == Next::Not && v.shown() && pending_ < 0;
+  if (begins) {
+    next_ = Next::Shown;
+    next_wait_ = kNextMs;
+    next_answer_ = 0;
+    next_wanted_ = controls_ = false;
+    next_problem_.clear();
+  }
+  if (next_ != Next::Shown) return;
+  if (!next_asked_) {
+    next_asked_ = true;
+    app::request<data::VideoItem>(svc_, alive_, {item_.next.play}, data::read_video_item, [this](data::VideoItem next, const std::string& problem) {
+      next_problem_ = problem;
+      if (problem.empty()) next_video_ = std::move(next);
+      else next_wanted_ = false;
+    });
+  }
+  // Paused, it waits too.
+  if (next_problem_.empty() && (v.ended() || v.playing())) next_wait_ -= c.dt_ms;
+  if ((next_wanted_ || next_wait_ <= 0) && next_video_) go_on(*std::exchange(next_video_, std::nullopt));
+}
+
+bool PlayerScreen::intro_shown() const {
+  const int64_t at = svc_.video.position_ms();
+  // Gone just before its end: nothing left to skip.
+  return !controls_ && !intro_left_ && pending_ < 0 && svc_.video.shown() && !svc_.video.failed() && item_.intro_to_ms > 0 && at >= item_.intro_from_ms && at < item_.intro_to_ms - 1500;
+}
+
 int64_t PlayerScreen::length_ms() const { return item_.duration_ms > 0 ? item_.duration_ms : svc_.video.duration_ms(); }
 
 void PlayerScreen::show(ui::Ctx& c) {
@@ -109,9 +174,11 @@ void PlayerScreen::choose_subtitles(int track) {
   track_ = track;
   cues_.clear();
   if (track < 0) return;
-  app::request<std::vector<data::Cue>>(svc_, alive_, {item_.subtitles[static_cast<size_t>(track)].path}, data::read_cues, [this, track](std::vector<data::Cue> cues, const std::string& problem) {
+  const std::string path = item_.subtitles[static_cast<size_t>(track)].path;
+  app::request<std::vector<data::Cue>>(svc_, alive_, {path}, data::read_cues, [this, path](std::vector<data::Cue> cues, const std::string& problem) {
     logx::info("subtitles: " + std::to_string(cues.size()) + " lines" + (problem.empty() ? "" : " (" + problem + ")"));
-    if (track == track_) cues_ = std::move(cues);
+    // Not when others were chosen meanwhile, or the next episode began.
+    if (track_ >= 0 && item_.subtitles[static_cast<size_t>(track_)].path == path) cues_ = std::move(cues);
   });
 }
 
@@ -123,7 +190,7 @@ void PlayerScreen::report(const char* state) {
 
 app::Outcome PlayerScreen::poll() {
   app::Outcome out;
-  out.close = svc_.video.ended();
+  out.close = svc_.video.ended() && item_.next.play.empty();
   out.note = std::exchange(item_.note, "");
   return out;
 }
@@ -141,16 +208,20 @@ void PlayerScreen::update(ui::Ctx& c) {
     report(was_playing_ ? "playing" : "paused");
   }
   if (controls_ && c.now_ms - shown_at_ > kHideMs) controls_ = false;
+  follow_episode(c);
 }
 
 void PlayerScreen::draw(ui::Ctx& c) {
   const auto& v = svc_.video;
+  if (next_ == Next::Shown) return draw_next(c);
+  const bool intro = intro_shown();
   if (controls_)
     c.r.gradient({0, 0, kScreenW, kScreenH}, ui::Dir::Down,
                  {{0, hex(0x060809, 184)}, {0.24f, hex(0x060809, 0)}, {0.48f, hex(0x060809, 0)}, {0.92f, hex(0x060809, 240)}});
-  if (track_ >= 0 && !v.failed()) ui::subtitle(c, data::text_at(cues_, v.position_ms()), controls_ ? kSubtitleBottomControls : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom);
+  if (track_ >= 0 && !v.failed()) ui::subtitle(c, data::text_at(cues_, v.position_ms()), controls_ ? kSubtitleBottomControls : intro ? kSubtitleBottomIntro : pending_ >= 0 ? kSubtitleBottomMoving : kSubtitleBottom);
   if (controls_) draw_controls(c);
   else if (pending_ >= 0) draw_moving_line(c);
+  else if (intro) draw_intro(c);
   if (v.failed()) {
     c.text.draw_centered(c.r, {Font::SemiBold, 34, kWhite}, kScreenW / 2, 440, "The TV stopped the video. Press Play to go on.");
     c.text.draw_centered(c.r, {Font::Regular, 24, kSoft}, kScreenW / 2, 500, v.state());
@@ -162,6 +233,7 @@ void PlayerScreen::draw(ui::Ctx& c) {
 void PlayerScreen::draw_controls(ui::Ctx& c) {
   const auto& v = svc_.video;
   c.text.draw_centered(c.r, {Font::SemiBold, 54, kWhite}, kScreenW / 2, 48, item_.title);
+  c.text.draw_centered(c.r, {Font::Regular, 27, kSoft}, kScreenW / 2, 128, item_.line);
   ui::clock(c, kBarX + kBarW, 64, 28);
 
   const int64_t length = length_ms(), at = shown_ms();
@@ -189,6 +261,76 @@ void PlayerScreen::draw_controls(ui::Ctx& c) {
     ui::round_button(c, box, icon, id == Btn::Back10 ? "\xE2\x88\x92" "10" : id == Btn::Forward10 ? "+10" : "", on);
     if (on) c.text.draw_centered(c.r, {Font::Medium, 25, kWhite}, box.x + box.w / 2, 880 + 108 + 10, label(id));
   }
+}
+
+void PlayerScreen::draw_intro(ui::Ctx& c) {
+  intro_ = ui::button(c, kScreenW / 2 - 106, kIntroY, "skip", "Skip intro", true);
+}
+
+void PlayerScreen::draw_next(ui::Ctx& c) {
+  const bool ended = svc_.video.ended();
+  constexpr float mid = kScreenW / 2, w = 720, h = 405, top = 250;
+  // The credits go on behind it.
+  c.r.rect({0, 0, kScreenW, kScreenH}, kBackground.with_alpha(ended ? 255 : 226));
+  ui::clock(c, kBarX + kBarW, 64, 28);
+  c.text.draw_centered(c.r, {Font::SemiBold, 44, kWhite}, mid, 60, item_.title);
+  const int left = std::max(1, static_cast<int>(std::ceil(next_wait_ / 1000)));
+  const std::string when = !next_problem_.empty() ? next_problem_ : next_wanted_ || next_wait_ <= 0 ? "Starting the next episode…" : "Next episode in " + std::to_string(left) + (left == 1 ? " second" : " seconds");
+  c.text.draw_centered(c.r, {Font::Medium, 30, kWhite}, mid, 178, when);
+  ui::picture(c, data::sized(item_.next.picture, w, h), {mid - w / 2, top, w, h}, 28, 0);
+  c.text.draw_centered(c.r, {Font::SemiBold, 40, kWhite}, mid, top + h + 30, item_.next.title);
+  const gfx::TextStyle st{Font::Regular, 25, kSoft, 38};
+  float y = top + h + 96;
+  c.text.draw_centered(c.r, st, mid, y, item_.next.line);
+  const auto lines = c.text.wrap(st, 1000, item_.next.about);
+  for (size_t i = 0; i < lines.size() && i < 2; ++i) c.text.draw_centered(c.r, st, mid, y += 38, lines[i]);
+  // The two buttons, together in the middle.
+  const char* other = ended ? "Not now" : "Watch the credits";
+  const auto width = [&](const char* label, bool icon, bool on) { return 60 + (icon ? 38.f : 0.f) + c.text.measure({on ? Font::SemiBold : Font::Regular, 25, kWhite}, label); };
+  const float all = width("Play now", true, next_answer_ == 0) + 24 + width(other, false, next_answer_ == 1);
+  next_answers_[0] = ui::button(c, mid - all / 2, 920, "play", "Play now", next_answer_ == 0);
+  next_answers_[1] = ui::button(c, next_answers_[0].x + next_answers_[0].w + 24, 920, "", other, next_answer_ == 1);
+}
+
+app::Outcome PlayerScreen::press_next() {
+  app::Outcome out;
+  if (next_answer_ == 0) {
+    next_wanted_ = true;
+    if (!next_problem_.empty()) next_asked_ = false;  // once more
+    next_problem_.clear();
+  } else if (svc_.video.ended()) {
+    out.close = true;
+  } else {
+    next_ = Next::Left;
+  }
+  return out;
+}
+
+app::Outcome PlayerScreen::next_input(const platform::Input& in) {
+  if (in.pointer_moved || in.pointer_click) {
+    for (int i = 0; i < 2; ++i)
+      if (next_answers_[i].contains(in.px, in.py)) {
+        next_answer_ = i;
+        if (in.pointer_click) return press_next();
+      }
+    return {};
+  }
+  if (in.repeat) return {};
+  switch (in.action) {
+    case Action::Left: next_answer_ = 0; break;
+    case Action::Right: next_answer_ = 1; break;
+    case Action::Back: next_answer_ = 1; return press_next();
+    case Action::Play:
+    case Action::Forward: next_answer_ = 0; return press_next();
+    case Action::Ok: return press_next();
+    case Action::PlayPause:
+    case Action::Pause:
+    case Action::Stop:
+      if (!svc_.video.ended()) toggle_play();
+      break;
+    default: break;
+  }
+  return {};
 }
 
 void PlayerScreen::draw_moving_line(ui::Ctx& c) {
@@ -231,6 +373,18 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
 
 app::Outcome PlayerScreen::input(ui::Ctx& c, const platform::Input& in) {
   app::Outcome out;
+  if (next_ == Next::Shown) return next_input(in);
+  if (intro_shown()) {
+    if ((in.action == Action::Ok && !in.repeat) || (in.pointer_click && intro_.contains(in.px, in.py))) {
+      seek_to(item_.intro_to_ms);
+      intro_left_ = true;
+      return out;
+    }
+    if (in.action == Action::Back) {
+      intro_left_ = true;
+      return out;
+    }
+  }
   const ui::Rect bar{kBarX, kBarY - 24, kBarW, kBarH + 48};
   if (in.pointer_moved || in.pointer_click) {
     if (!controls_) {

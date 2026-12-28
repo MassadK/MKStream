@@ -3,10 +3,10 @@
 A native app for LG webOS TVs that plays movies, TV shows and anime from your own Plex server, with a small server on
 a PC beside it. Everything stays on the home network.
 
-**This version has the movies:** choosing which Plex libraries show, rows of what was added and what you were watching,
-the full list with filters, each movie's page, playing from where you stopped, and correcting a wrong match. What you
-watch is kept in Plex. TV shows, anime, search and a home screen are not built yet. Nor is conversion: the TV has to be
-able to play the file as it is.
+**This version has movies, TV shows and anime:** choosing which Plex libraries show, rows of what was added and what you
+were watching, the full lists with filters, a page for each movie and show, seasons and episodes, playing from where you
+stopped, skipping an intro, going on to the next episode, and correcting a wrong match. What you watch is kept in Plex.
+Search and a home screen are not built yet. Nor is conversion: the TV has to be able to play the file as it is.
 
 ## On the PC (Windows)
 

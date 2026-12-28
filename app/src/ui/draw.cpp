@@ -17,6 +17,12 @@ void focus_ring(Ctx& c, const Rect& r, float radius) {
   c.r.ring({r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o}, kWhite, radius + o, kFocusRing);
 }
 
+float app_name(Ctx& c, float x, float y, float h) {
+  const float w = app_name_width(h);
+  c.icons.draw(c.r, "name", {x, y, w, h}, kWhite);
+  return w;
+}
+
 Rect button(Ctx& c, float x, float y, std::string_view icon, std::string_view label, bool on) {
   constexpr float kH = 66, kPad = 30, kIcon = 24, kGap = 14;
   const gfx::TextStyle st{on ? Font::SemiBold : Font::Regular, 25, on ? kBackground : kWhite, kH};

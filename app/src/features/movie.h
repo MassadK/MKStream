@@ -1,4 +1,4 @@
-// One movie: playing it, what is like it, and further down its people, extras, file and collection.
+// One movie, filling the screen: playing it, and further down its people, extras, file and collection.
 #pragma once
 
 #include <optional>
@@ -19,7 +19,6 @@ class MovieScreen : public app::Screen {
   // card: what the screen before already knew, shown until the page comes.
   MovieScreen(app::Services& svc, data::MovieCard card);
   const char* name() const override { return "movie"; }
-  bool menu() const override { return true; }
   void update(ui::Ctx& c) override;
   void draw(ui::Ctx& c) override;
   app::Outcome input(ui::Ctx& c, const platform::Input& in) override;
@@ -27,8 +26,8 @@ class MovieScreen : public app::Screen {
   void back_on_top() override { load(); }
 
  private:
-  // From top to bottom. The first two are on the first view, the others on the second.
-  enum Part { kButtons, kSimilar, kCast, kExtras, kCollection, kParts };
+  // From top to bottom. The buttons are on the first view, the others on the second.
+  enum Part { kButtons, kCast, kExtras, kCollection, kParts };
   enum class Btn { Play, Restart, Trailer, Info };
   struct Button {
     Btn id;
@@ -53,7 +52,7 @@ class MovieScreen : public app::Screen {
   Part part_ = kButtons;
   ui::Strip strips_[kParts];
   ui::Scroll scroll_;
-  ui::Backdrop backdrop_;
+  ui::Backdrop backdrop_{theme::kScreenH};
   bool starting_ = false;
   std::optional<std::pair<data::VideoItem, int64_t>> video_;  // ready to play, and from where
   data::Alive alive_;
