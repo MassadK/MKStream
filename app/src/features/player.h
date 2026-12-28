@@ -59,6 +59,7 @@ class PlayerScreen : public app::Screen {
   void choose_subtitles(int track);  // -1 = off
   void search_subtitles();           // on the internet, through the PC
   void get_subtitles(size_t find);   // one of those found
+  void complain(const std::string& what);   // over the video, or in the subtitles' panel while that is open
   void speak(const std::string& language);  // changes the language: the video starts again where it is
   void ask_cues();                   // its lines from the PC, and again while it still finds more
   int usual_subtitles() const;       // what the owner chose before, else Arabic or English

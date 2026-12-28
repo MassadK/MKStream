@@ -298,6 +298,8 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
       const picked = online(String(sub[1]), language)[Number(n)];
       const its = [...films, ...shows.flatMap((s) => /** @type {Record<string, any>[]} */ (s.episodes))].find((x) => x.ratingKey === sub[1])?.Media[0].Part[0].Stream;
       if (!picked || !its) return none();
+      // As Plex does, yes and nothing more when it isn't told what it is.
+      if (!q.get('codec') || !q.get('language')) return void res.writeHead(200).end();
       // Like Plex, it answers first and has the file a little later.
       setTimeout(() => its.push({ ...picked, id: 90_000 + its.length + Number(sub[1]) * 100, key: `/library/streams/${sub[1]}${its.length}?${language}` }), 500);
       return void res.writeHead(200).end();

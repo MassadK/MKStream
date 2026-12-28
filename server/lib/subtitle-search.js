@@ -29,7 +29,9 @@ export function createSubtitleSearch({ plex }) {
 
   /** Has Plex fetch it. Its key is only good for a while: a new search gives the same one a new key. @param {{ video: string, language: string, stream: Json }} picked */
   async function fetchOne({ video, language, stream }) {
-    const go = (/** @type {Json} */ s) => plex.send('PUT', at(video), { key: String(s.key) });
+    // With the key alone Plex says yes and adds nothing: its own apps send all of this.
+    const go = (/** @type {Json} */ s) =>
+      plex.send('PUT', at(video), { key: String(s.key), codec: String(s.codec || s.format || 'srt'), language: String(s.languageCode || (language === 'ar' ? 'ara' : 'eng')), hearingImpaired: s.hearingImpaired ? 1 : 0, forced: s.forced ? 1 : 0, providerTitle: String(s.providerTitle || 'OpenSubtitles') });
     try {
       await go(stream);
     } catch (e) {

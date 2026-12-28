@@ -23,6 +23,7 @@ class SubtitlePanel : public app::Screen {
     State state = State::Not;
     std::vector<data::SubtitleFind> list;
     int getting = -1;  // the one on its way
+    int failed = -1;   // the one that didn't come
     std::string note;  // what went wrong
   };
 
