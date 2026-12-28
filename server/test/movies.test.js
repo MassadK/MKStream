@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { createApp } from '../app.js';
 import { isAnime } from '../lib/anime.js';
-import { searches } from '../lib/movie.js';
+import { searches } from '../lib/matching.js';
 import { createPlex } from '../lib/plex.js';
 import { TOKEN, createPretendPlex } from '../tools/pretend-plex.js';
 import { imdbScore, lengthText, scores, watchedText } from '../lib/words.js';

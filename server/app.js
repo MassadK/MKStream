@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createAnime } from './lib/anime.js';
 import { createLibraries } from './lib/libraries.js';
 import { sendFile } from './lib/media.js';
+import { createMatching } from './lib/matching.js';
 import { createMovie } from './lib/movie.js';
 import { createMovies } from './lib/movies.js';
 import { createPictures, picturesDir } from './lib/pictures.js';
@@ -35,7 +36,8 @@ export function createApp({
   const ratings = createRatings({ plex, file: join(dataDir, 'ratings.json') });
   const anime = createAnime(join(dataDir, 'anime.json'));
   const movies = createMovies({ plex, libraries, ratings, anime });
-  const movie = createMovie({ plex, movies });
+  const matching = createMatching({ plex });
+  const movie = createMovie({ plex, movies, matching });
   const picture = createPictures({ plex, dir: pictures });
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
@@ -83,9 +85,10 @@ export function createApp({
     }],
     ['GET', /^\/media\/movie\/(\d+)(?:\/extra\/(\d+))?$/, async (req, res, m) => plex.relay(req, res, await movie.videoPath(m[1] ?? '', m[2] ?? ''))],
     ['GET', /^\/pic\/(\d+|match)\/([\w-]+)$/, async (_req, res, m, url) => {
-      const source = await movie.pictureSource(m[1] ?? '', m[2] ?? '');
+      const [, id = '', kind = ''] = m;
+      const source = id === 'match' ? matching.picture(kind) : await movie.pictureSource(id, kind);
       if (!source) return sendJson(res, 404, { error: 'no such picture' });
-      sendPicture(res, await picture(source, url.searchParams, { logo: m[2] === 'logo' }));
+      sendPicture(res, await picture(source, url.searchParams, { logo: kind === 'logo' }));
     }],
 
     ['GET', /^\/api\/test-video$/, async (_req, res) => sendJson(res, 200, await testVideo.describe())],
