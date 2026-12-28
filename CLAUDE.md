@@ -53,7 +53,14 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - `server/lib/library.js` is everything done with one Plex server, made once for each (two number their titles alike, so
   nothing kept by a title's id may be shared). `servers.js` finds them and knows the chosen one; a route gets it as `on`.
   Open a video's file with `plex.file(part)`: another server's isn't on this PC (`plex.here(part)`).
-- The TV talks only to the PC (port 48190). The main thread never waits for the network: `data::Worker` runs the
+- `server/` runs twice, the same code. On the TV, packed in the app with its own Node (`tools/get_node.sh`,
+  `platform/helper`): the app asks only this one, at 127.0.0.1:48191, so the TV and a Plex server are enough. On the PC
+  (port 48190): for what needs the videos' own files, ffmpeg or SSH. `lib/pc.js` passes requests on to it, everything about
+  the PC's own Plex server while MKStream runs there, and a path under `/home/` means that server.
+- What was chosen on the PC is copied to the TV (`lib/share.js`), sealed with a key that `start.cmd` and `update.cmd` put
+  there. A file changed on the PC wins; what was changed on the TV stays until then. It lives in `data/` in the app's folder,
+  which `tools/tv/app.sh` carries over a new version.
+- The main thread never waits for the network: `data::Worker` runs the
   request and hands the answer back, guarded by `data::Alive`.
 
 ## Commands
@@ -63,6 +70,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 | App on a desktop, and its tests | `cmake -S app -B build -G Ninja -DMKS_WERROR=ON && ninja -C build && build/mks_tests` |
 | Server tests | `cd server && npm test` |
 | Run both on a desktop | `node server/server.js`, then `MKS_SERVER=127.0.0.1 MKS_ASSETS=app/assets build/mkstream` |
+| The server as it runs on the TV | `ON_TV=1 PORT=48191 DATA_DIR=/tmp/tv node server/server.js`, then the app with `MKS_SERVER=127.0.0.1:48191` |
 | An invented Plex to try it on | `node server/tools/pretend-plex.js` (port 32499); in a spare `DATA_DIR`, `plex.json`: `{"url":"http://127.0.0.1:32499","token":"pretend-token"}` |
 | Scripted run with pictures | add `MKS_KEYS="1500:Ok,5000:shot=/tmp/a.png,6000:quit"` (ms since start) and `xvfb-run -a`; also `point=XxY`, `click=XxY`, `wheel=-1@XxY` |
 | TV package | `tools/build_tv.sh 0.0.1` |
@@ -75,10 +83,11 @@ Every push to `main` publishes the package to the `tv-app` release, which `updat
 - The app draws 1920x1080; video plays on a separate layer under it, one at a time.
 - Use the TV's own SDL2 and never bundle one. It is older than the toolchain's headers: a newer SDL call ends the app at
   once. Check with `nm -D --undefined-only`. The same goes for FreeType, so HarfBuzz is used without it.
-- Only libturbojpeg is bundled. HarfBuzz and SheenBidi are built in.
+- For the app itself only libturbojpeg is bundled. HarfBuzz and SheenBidi are built in.
 - LG's player reports error 200 for a soundtrack it can't play and goes on with another: not a failure.
 - LG's player ignores a seek made while loading, and gives a 4K decoder to one video at a time: `platform/video.cpp`.
-- The TV closes apps that use too much memory: keep textures within the budget in `app.cpp`.
+- Programs there are 32-bit ARM with soft-float calls, on Linux 4.4 and glibc 2.28. Node has a loader and C library of its own.
+- The TV closes apps that use too much memory, the helper's counted in: keep textures within the budget in `app.cpp`.
 
 ## Service menu
 

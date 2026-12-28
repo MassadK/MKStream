@@ -106,6 +106,7 @@ add_executable(mkstream
   src/gfx/renderer.cpp
   src/gfx/text.cpp
   src/gfx/texture.cpp
+  src/platform/helper.cpp
   src/platform/input.cpp
   src/platform/luna.cpp
   src/platform/service_menu.cpp

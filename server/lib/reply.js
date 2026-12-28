@@ -27,8 +27,13 @@ export function sendPicture(res, bytes) {
   res.end(bytes);
 }
 
+/** Bodies that were read, for when a request is answered in another way after all. @type {WeakMap<Req, Buffer>} */
+const bodies = new WeakMap();
+
 /** The whole body of a request, refused past `limit` bytes. @param {Req} req @param {number} limit @returns {Promise<Buffer>} */
 export async function readBody(req, limit) {
+  const had = bodies.get(req);
+  if (had) return had;
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
@@ -36,5 +41,7 @@ export async function readBody(req, limit) {
     if (size > limit) throw Object.assign(new Error('too big'), { status: 413 });
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  const body = Buffer.concat(chunks);
+  bodies.set(req, body);
+  return body;
 }

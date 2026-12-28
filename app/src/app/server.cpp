@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <sstream>
@@ -81,6 +82,21 @@ std::string search(uint16_t port) {
 }
 
 }  // namespace
+
+std::string Server::url(const std::string& path) const {
+  return path.starts_with("http://") ? path : "http://" + host + ":" + std::to_string(port) + path;
+}
+
+Server wait_for_helper(uint16_t port) {
+  Server s{"127.0.0.1", port};
+  for (int i = 0; i < 60; ++i) {
+    if (answers(s.host, port)) return s;
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  }
+  logx::error("the helper on the TV doesn't answer");
+  s.host.clear();
+  return s;
+}
 
 Server find_server(const std::string& app_dir) {
   Server s;

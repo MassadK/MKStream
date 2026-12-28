@@ -1,9 +1,12 @@
-// Posters, artwork, logos and faces at the exact size the TV asks for: made by Plex once, then kept on this PC.
+// Posters, artwork, logos and faces at the exact size the TV asks for: made by Plex once, then kept.
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 const CAP_BYTES = 2 * 1024 ** 3;
+/** A TV has little room, and MKStream shares it with every other app. */
+const TV_CAP_BYTES = 50 * 1024 ** 2;
+const PRUNE_EVERY = 500;
 const MAX_SIDE = 2000;
 const DAY_MS = 24 * 3600_000;
 
@@ -11,8 +14,8 @@ const DAY_MS = 24 * 3600_000;
 export const picturesDir = (dataDir) =>
   process.platform === 'win32' && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'MKStream', 'pictures') : join(dataDir, 'pictures');
 
-/** @param {{ plex: import('./plex.js').Plex, dir: string, of?: string, capBytes?: number }} options of: which server's, as two may name theirs alike */
-export function createPictures({ plex, dir, of = '', capBytes = CAP_BYTES }) {
+/** @param {{ plex: import('./plex.js').Plex, dir: string, of?: string, onTv?: boolean, capBytes?: number }} options of: which server's, as two may name theirs alike */
+export function createPictures({ plex, dir, of = '', onTv = false, capBytes = onTv ? TV_CAP_BYTES : CAP_BYTES }) {
   /** @type {Map<string, Promise<Buffer>>} */
   const making = new Map();
   let made = 0;
@@ -43,7 +46,7 @@ export function createPictures({ plex, dir, of = '', capBytes = CAP_BYTES }) {
       .then(() => writeFile(`${file}.part`, bytes))
       .then(() => rename(`${file}.part`, file))
       .catch(() => {});
-    if (made++ % 500 === 0) void prune();
+    if (made++ % (onTv ? PRUNE_EVERY / 5 : PRUNE_EVERY) === 0) void prune();
     return bytes;
   }
 

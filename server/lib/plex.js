@@ -1,5 +1,5 @@
-// The line to a Plex server: the one on this PC, or another one of the same Plex account. And signing in (a code typed at
-// plex.tv/link). The sign-in stays on this PC; the TV never gets it.
+// The line to a Plex server: the one on the PC, or another one of the same Plex account. And signing in (a code typed at
+// plex.tv/link). The sign-in stays in the data folder.
 import { randomUUID } from 'node:crypto';
 import { open, stat } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
@@ -160,8 +160,8 @@ function createLine({ server, identity, fetchPlex }) {
   };
 }
 
-/** @param {{ file: string, version: string, fetchPlex?: typeof fetch }} options file: where the sign-in is kept */
-export function createPlex({ file, version, fetchPlex = fetch }) {
+/** @param {{ file: string, version: string, onTv?: boolean, fetchPlex?: typeof fetch }} options file: where the sign-in is kept; onTv: MKStream runs on the TV itself, which has no Plex server */
+export function createPlex({ file, version, onTv = false, fetchPlex = fetch }) {
   const store = createStore(file, { url: 'http://127.0.0.1:32400', token: '', client: '' });
   /** The code being typed right now. @type {{ id: number, code: string, until: number } | null} */
   let pin = null;
@@ -199,6 +199,7 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
 
     /** The id of the server on this PC, '' when it doesn't answer. */
     async homeId() {
+      if (onTv) return '';
       return this.whoIsAt((await store.read()).url.replace(/\/+$/, ''), 5000);
     },
 
@@ -207,7 +208,7 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
       const { token } = await store.read();
       if (!token) return [];
       const res = await fetchPlex(RESOURCES, { headers: { ...(await identity()), 'X-Plex-Token': token }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
-      if (!res?.ok) throw problem("The PC couldn't ask plex.tv for your servers.", 502);
+      if (!res?.ok) throw problem("plex.tv didn't say which servers you have.", 502);
       return /** @type {Json[]} */ (await res.json())
         .filter((r) => String(r.provides).split(',').includes('server') && r.clientIdentifier && r.accessToken)
         .map((r) => ({
@@ -223,14 +224,14 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
     async startSignIn() {
       if (!pin || Date.now() > pin.until) {
         const res = await fetchPlex(PINS, { method: 'POST', headers: await identity(), signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
-        if (!res?.ok) throw problem("The PC couldn't reach plex.tv to sign in. Is it online?", 502);
+        if (!res?.ok) throw problem("plex.tv can't be reached to sign in. Is the internet on?", 502);
         const { id, code, expiresIn } = await res.json();
         pin = { id, code, until: Date.now() + (Number(expiresIn) || 900) * 1000 - 5000 };
       }
       return { code: pin.code };
     },
 
-    /** Whether the code was typed. The sign-in is kept only when the Plex on this PC accepts it. */
+    /** Whether the code was typed. The sign-in is kept only when the Plex on this PC accepts it, or, on the TV, when it has a server. */
     async checkSignIn() {
       if (!pin) return { done: await this.signedIn(), expired: false };
       if (Date.now() > pin.until) return (pin = null), { done: false, expired: true };
@@ -241,7 +242,8 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
       pin = null;
       await store.change({ token });
       try {
-        await home.get('/library/sections');
+        if (!onTv) await home.get('/library/sections');
+        else if (!(await this.servers()).length) throw problem('That Plex account has no server.', 409);
       } catch (e) {
         await store.change({ token: old });
         throw e;

@@ -77,7 +77,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     // Out of an .mkv it takes going through the whole file, which only the PC's own disk is fast enough for.
     const away = vision && !vision.why && !here && media.container === 'mkv';
     const all = languagesOf(sounds);
-    return { media, here, ...sound, convert, vision: away ? { on: false, why: "This one isn't on this PC, so it plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
+    return { media, here, ...sound, convert, vision: away ? { on: false, why: "Only MKStream on the PC can do this, for the videos on that PC. It plays in HDR10." } : vision, others: others ?? [], languages: all.length > 1 && sound.sound ? { now: languageOf(sound.sound), all } : null };
   }
 
   /**
@@ -125,7 +125,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const { media, sound } = await chosen(id, item);
     const file = media?.Part?.[0]?.file;
     if (!file || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
-    if (!(await plex.here(media.Part[0]))) throw problem("This video isn't on this PC, so it can't be upscaled.", 409);
+    if (!(await plex.here(media.Part[0]))) throw problem("Only MKStream on the PC can upscale, and only the videos on that PC.", 409);
     const [picture] = streams(media, 1);
     if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;

@@ -39,7 +39,8 @@ if ((Get-FileHash $ipk -Algorithm SHA256).Hash -ne $build.sha256) { Stop-With 'T
 
 Stop-Server
 Start-Server
-Say 'Installing on the TV (about 20 seconds)...'
+Enable-Autostart
+Say 'Installing on the TV (about a minute)...'
 Send-Tv $tv $ipk '/tmp/mkstream.ipk'
 $out = Invoke-TvApp $tv 'install'
 if (-not (Test-Line $out 'installed')) { Stop-With "The TV did not install it. The details are in $Data\tv-install.log." }

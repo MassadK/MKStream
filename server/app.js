@@ -1,5 +1,6 @@
-// The PC side of MKStream: everything the TV app asks for. It needs the internet only to sign in to
-// Plex, and Plex itself uses it for matching and trailers.
+// Everything the TV app asks for. It runs twice: on the TV, beside the app, and on the PC, for what only the PC can do
+// (lib/pc.js). It needs the internet only to sign in to Plex, and Plex itself uses it for matching and trailers.
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { createLibrary } from './lib/library.js';
@@ -9,6 +10,7 @@ import { picturesDir } from './lib/pictures.js';
 import { createPlex } from './lib/plex.js';
 import { readBody, sendJson, sendList, sendPicture, sendPiece } from './lib/reply.js';
 import { createServers } from './lib/servers.js';
+import { collect, seal } from './lib/share.js';
 import { createSubtitleLook } from './lib/subtitle-look.js';
 import { createSubtitleSites } from './lib/subtitle-sites.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
@@ -26,21 +28,24 @@ const AHEAD_MS = 60_000;
 /**
  * @param {{ version: string, sampleDir: string, dataDir: string, tv?: ReturnType<typeof createTv>,
  *   plex?: import('./lib/plex.js').HomePlex, pictures?: string,
- *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, sites?: import('./lib/subtitle-sites.js').SubtitleSites, ahead?: boolean }} options pictures: the folder they are kept in; ahead: get things ready before they are asked for
+ *   upscale?: import('./lib/upscale.js').Upscale, vision?: import('./lib/vision.js').Vision, sites?: import('./lib/subtitle-sites.js').SubtitleSites, pc?: import('./lib/pc.js').Pc | null, ahead?: boolean }} options
+ *   pictures: the folder they are kept in; pc: the way to the PC, when this runs on the TV; ahead: get things ready before they are asked for
  */
 export function createApp({
   version,
   sampleDir,
   dataDir,
+  pc = null,
   tv = createTv({ settingsFile: join(dataDir, 'tv.json') }),
-  plex = createPlex({ file: join(dataDir, 'plex.json'), version }),
+  plex = createPlex({ file: join(dataDir, 'plex.json'), version, onTv: !!pc }),
   pictures = picturesDir(dataDir),
   upscale = createUpscale({ dataDir }),
   vision = createVision({ dataDir }),
   sites = createSubtitleSites({ file: join(dataDir, 'subtitle-sites.json') }),
   ahead = false,
 }) {
-  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale, vision, sites }) });
+  const onTv = !!pc;
+  const servers = createServers({ plex, file: join(dataDir, 'servers.json'), onTv, pcUp: pc?.up, make: (line, id) => createLibrary({ plex: line, id, dir: id ? join(dataDir, 'servers', id) : dataDir, pictures, upscale, vision, sites, onTv }) });
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   /** @param {import('./lib/reply.js').Req} req */
   const body = async (req) => JSON.parse((await readBody(req, SMALL)).toString('utf8'));
@@ -60,6 +65,12 @@ export function createApp({
       const answer = await plex.checkSignIn();
       if (answer.done) servers.signedInAgain();
       sendJson(res, 200, answer);
+    }],
+    // Only sealed, and only once start.cmd or update.cmd made a key and put it on the TV.
+    ['GET', /^\/api\/share$/, async (_req, res) => {
+      const key = onTv ? '' : (await readFile(join(dataDir, 'tv-key.txt'), 'utf8').catch(() => '')).trim();
+      if (!key) return sendJson(res, 404, { error: 'nothing here' });
+      sendJson(res, 200, { sealed: seal(await collect(dataDir), key) });
     }],
     ['GET', /^\/api\/servers$/, async (_req, res) => sendJson(res, 200, { servers: await servers.list() })],
     ['POST', /^\/api\/servers$/, async (req, res) => {
@@ -194,11 +205,13 @@ export function createApp({
       const result = await tv.openServiceMenu(String(menu));
       sendJson(res, result.ok ? 200 : 502, result);
     }],
+    // On the TV this is reached only while the PC is off, and there is no room for a log.
     ['POST', /^\/api\/tv\/report$/, async (req, res) => {
-      await tvLog.add(await readBody(req, BIG));
+      if (!onTv) await tvLog.add(await readBody(req, BIG));
       sendJson(res, 200, { ok: true });
     }],
     ['POST', /^\/api\/tv\/shot$/, async (req, res, _m, url) => {
+      if (onTv) return sendJson(res, 503, { error: 'only the PC keeps pictures' });
       await tvLog.picture(url.searchParams.get('name') ?? '', await readBody(req, BIG));
       sendJson(res, 200, { ok: true });
     }],
@@ -208,9 +221,13 @@ export function createApp({
     try {
       const url = new URL(req.url ?? '/', 'http://pc');
       const method = req.method === 'HEAD' ? 'GET' : req.method;
+      if (pc && (await pc.answer(req, res, url, servers.homeOpen))) return;
+      // The TV means the server on this PC, whatever is open here.
+      const forHome = !onTv && url.pathname.startsWith('/home/');
+      if (forHome) url.pathname = url.pathname.slice('/home'.length);
       for (const [m, path, run] of routes) {
         const match = m === method && path.exec(url.pathname);
-        if (match) return await run(req, res, match, url, await servers.current());
+        if (match) return await run(req, res, match, url, forHome ? servers.home : await servers.current());
       }
       sendJson(res, 404, { error: 'nothing here' });
     } catch (e) {
