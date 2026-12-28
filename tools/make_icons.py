@@ -37,8 +37,11 @@ def line_icon(name):
     return png(f'<svg xmlns="http://www.w3.org/2000/svg" width="{SIZE}" height="{SIZE}" viewBox="0 0 24 24"><path d="{PATHS[name]}" {paint}/></svg>')
 
 
-def app_icon(px):
-    return Image.open(io.BytesIO(cairosvg.svg2png(url=str(APP / "webos/icon.svg"), output_width=px, output_height=px))).convert("RGBA")
+def app_icon(w, h, box=None):
+    svg = (APP / "webos/icon.svg").read_text()
+    if box:
+        svg = svg.replace('viewBox="0 0 1000 1000"', f'viewBox="{box}"')
+    return Image.open(io.BytesIO(cairosvg.svg2png(bytestring=svg.encode(), output_width=w, output_height=h))).convert("RGBA")
 
 
 def main():
@@ -50,8 +53,10 @@ def main():
         where.append(f"{name} {i * step} 0 {SIZE} {SIZE}")
     atlas.save(APP / "assets/icons.png")
     (APP / "assets/icons.txt").write_text("\n".join(where) + "\n")
-    app_icon(80).save(APP / "webos/icon.png")
-    app_icon(130).save(APP / "webos/largeIcon.png")
+    app_icon(80, 80).save(APP / "webos/icon.png")
+    # Wide, not LG's 130 x 130: a launcher that fits the picture into a wide tile shows a square one at half the size.
+    # Launchers cache by version, so a new picture needs a new version (every build has one).
+    app_icon(512, 128, "10 377.500 980 245").save(APP / "webos/largeIcon.png")
 
 
 if __name__ == "__main__":
