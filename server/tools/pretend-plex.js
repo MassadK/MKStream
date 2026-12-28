@@ -200,6 +200,7 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
   const films = Array.from({ length: movies }, (_, i) => film(i, movies));
   if (films[0]) Object.assign(films[0], { viewOffset: 2_400_000, lastViewedAt: 2000 });
   if (films[2]) Object.assign(films[2].Media[0], disc(103, discFile));
+  if (films[1]) films[1].Media[0].Part[0].Stream = films[1].Media[0].Part[0].Stream.filter((/** @type {any} */ s) => s.streamType !== 3);
   for (const i of [1, 14]) if (films[i]) Object.assign(films[i], { viewCount: 1, lastViewedAt: 1_741_000_000 });
   const shows = SHOWS.map((_, i) => show(i));
   /** Marks the first ones as seen, a minute apart. @param {number} i @param {number} many @param {number} [left] how far the next one got */
@@ -227,6 +228,13 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
   const extras = [['Trailer', 'trailer', 't4', 130], ['On the set', 'behindTheScenes', 't5', 1080], ['Deleted scenes', 'deletedScene', 't6', 540], ['The ending', 'featurette', 't2', 720]].map(([title, subtype, thumb, s], i) => ({
     ratingKey: String(5000 + i), title, subtype, duration: Number(s) * 1000, thumb: `/library/metadata/${5000 + i}/thumb/1?${thumb}`, Media: [{ width: 1280, height: 720, Part: [{ key: `/library/parts/${5000 + i}/1/file.mp4` }] }],
   }));
+
+  /** What a site has for a video: more of them in English, and nothing for the last film. @param {string} id @param {string} language */
+  const online = (id, language) =>
+    (language === 'ar' ? ['WEB-DL.1080p', 'BluRay.x264'] : ['BluRay.2160p.REMUX', 'WEB-DL.1080p', 'HDRip', 'BluRay.1080p.SDH']).slice(0, id === films.at(-1)?.ratingKey ? 0 : 9).map((release, i) => ({
+      id: 9000 + i, key: `/library/streams/online/${language}-${i}`, streamType: 3, codec: 'srt', language: language === 'ar' ? 'العربية' : 'English', languageCode: language === 'ar' ? 'ara' : 'eng', title: `${[...films, ...shows.flatMap((s) => s.episodes)].find((x) => x.ratingKey === id)?.title.replaceAll(' ', '.')}.${release}`,
+      providerTitle: 'OpenSubtitles', sourceKey: `site-${id}-${language}-${i}`, score: String(900 - i * 100), perfectMatch: i === 1 ? '1' : '0', hearingImpaired: release.endsWith('SDH'),
+    }));
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://plex');
@@ -283,6 +291,17 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
     if (several) return say({ Metadata: [...films, ...shows].filter((x) => several.includes(x.ratingKey)).map(details) });
     const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(path);
     if (leaves) return say({ Metadata: shows.find((s) => s.ratingKey === leaves[1])?.episodes.map(briefEpisode) ?? [] });
+    const sub = /^\/library\/metadata\/(\d+)\/subtitles$/.exec(path);
+    if (sub && req.method === 'GET') return void setTimeout(() => say({ Stream: online(String(sub[1]), q.get('language') ?? 'en') }), 300);
+    if (sub && req.method === 'PUT') {
+      const [, language = '', n] = /online\/(\w+)-(\d+)$/.exec(q.get('key') ?? '') ?? [];
+      const picked = online(String(sub[1]), language)[Number(n)];
+      const its = [...films, ...shows.flatMap((s) => /** @type {Record<string, any>[]} */ (s.episodes))].find((x) => x.ratingKey === sub[1])?.Media[0].Part[0].Stream;
+      if (!picked || !its) return none();
+      // Like Plex, it answers first and has the file a little later.
+      setTimeout(() => its.push({ ...picked, id: 90_000 + its.length + Number(sub[1]) * 100, key: `/library/streams/${sub[1]}${its.length}?${language}` }), 500);
+      return void res.writeHead(200).end();
+    }
     const one = /^\/library\/metadata\/(\d+)(?:\/(matches|match))?$/.exec(path);
     const episode = one && shows.flatMap((s) => s.episodes).find((e) => e.ratingKey === one[1]);
     if (episode) return say({ Metadata: [episode] });

@@ -17,6 +17,7 @@ import { createShow } from './lib/show.js';
 import { createShows } from './lib/shows.js';
 import { createStreams } from './lib/stream.js';
 import { createSubtitleLook } from './lib/subtitle-look.js';
+import { createSubtitleSearch } from './lib/subtitle-search.js';
 import { createSwitches } from './lib/switches.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
@@ -47,7 +48,7 @@ export function createApp({
   const movies = createMovies({ plex, libraries, ratings, anime });
   const matching = createMatching({ plex });
   const streams = createStreams({ plex });
-  const tools = { streams, captions: createCaptions({ plex }), upscale };
+  const tools = { streams, captions: createCaptions({ plex }), search: createSubtitleSearch({ plex }), upscale };
   const switches = createSwitches(join(dataDir, 'switches.json'));
   const subtitleLook = createSubtitleLook(join(dataDir, 'subtitle-look.json'));
   const movie = createMovie({ plex, movies, matching, tools, switches });
@@ -136,6 +137,8 @@ export function createApp({
       if (!bytes) return sendJson(res, 404, { error: 'no such picture' });
       sendPicture(res, bytes);
     }],
+    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (_req, res, m) => sendJson(res, 200, await videosOf(m[1]).findSubtitles(m[2] ?? ''))],
+    ['POST', /^\/api\/(movies|episodes)\/(\d+)\/subtitles\/internet$/, async (req, res, m) => sendJson(res, 200, await videosOf(m[1]).getSubtitles(m[2] ?? '', String((await body(req)).pick ?? '')))],
     ['GET', /^\/api\/subtitle-look$/, async (_req, res) => sendJson(res, 200, await subtitleLook.read())],
     ['POST', /^\/api\/subtitle-look$/, async (req, res) => sendJson(res, 200, await subtitleLook.change(await body(req)))],
     ['POST', /^\/api\/(movies|shows)\/(\d+)\/(trueHd|dolbyVision)$/, async (req, res, m) => {

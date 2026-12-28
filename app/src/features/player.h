@@ -13,6 +13,7 @@
 #include "data/subtitle_look.h"
 #include "data/upscale.h"
 #include "data/video_item.h"
+#include "features/subtitle_panel.h"
 
 namespace features {
 
@@ -56,6 +57,8 @@ class PlayerScreen : public app::Screen {
   void nudge(int way, int64_t min_ms, bool repeat, float now);
   void seek_to(int64_t ms);
   void choose_subtitles(int track);  // -1 = off
+  void search_subtitles();           // on the internet, through the PC
+  void get_subtitles(size_t find);   // one of those found
   void ask_cues();                   // its lines from the PC, and again while it still finds more
   int usual_subtitles() const;       // what the owner chose before, else Arabic or English
   void draw_subtitles(ui::Ctx& c, const ui::SubtitlePlace& at);
@@ -90,6 +93,8 @@ class PlayerScreen : public app::Screen {
   bool subtitles_off_ = false;    // the owner turned them off
   data::SubtitleLook look_;
   std::string saved_look_;        // as the PC has it, "" until it said
+  SubtitlePanel::Online online_;
+  int online_ask_ = 0;            // only the newest ask's answer counts
   bool panel_ = false;            // the subtitles' panel is open
   bool stats_ = false;            // the small print is on
 

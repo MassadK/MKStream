@@ -19,6 +19,23 @@ struct SubtitleTrack {
   bool picture = false;  // pictures of the text, as on a disc
 };
 
+// Subtitles a site has for the video. They join its own once the owner picks them.
+struct SubtitleFind {
+  std::string id, label;
+  std::string release;  // which version of the video they were made for: "BluRay.x264"
+  bool sure = false;    // for this very file
+};
+struct SubtitleFinds {
+  std::vector<SubtitleFind> list;
+  std::string note;  // what couldn't be searched ("" for nothing)
+};
+
+// The video's subtitles after one was picked.
+struct SubtitleAdded {
+  std::vector<SubtitleTrack> tracks;
+  std::string chosen;  // the new one's path
+};
+
 // The episode after this one.
 struct NextEpisode {
   std::string play;                // where the PC describes it as a video ("" for none)
@@ -36,6 +53,7 @@ struct VideoItem {
   int64_t resume_ms = 0;      // where it was left
   bool hdr = false;
   std::vector<SubtitleTrack> subtitles;
+  std::string subtitle_search;  // where the PC finds more on the internet ("" when it can't for this one)
   std::vector<std::pair<std::string, std::string>> stats;  // the small print: "Bitrate", "58.2 Mbps"
   int64_t intro_from_ms = 0, intro_to_ms = 0;  // the opening, both 0 when Plex hasn't found it
   int64_t credits_ms = 0;                      // where the credits begin, 0 the same
@@ -46,5 +64,7 @@ struct VideoItem {
 
 // path is "" when the answer can't be read.
 VideoItem read_video_item(std::string_view json);
+SubtitleFinds read_subtitle_finds(std::string_view json);
+SubtitleAdded read_subtitle_added(std::string_view json);
 
 }  // namespace data

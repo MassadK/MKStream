@@ -12,7 +12,7 @@ import { bestMedia, hdrText, resolutionText, streams } from './words.js';
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
 
-/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, upscale: import('./upscale.js').Upscale }} Tools */
+/** What every kind of video is played with. @typedef {{ streams: import('./stream.js').Streams, captions: ReturnType<typeof import('./captions.js').createCaptions>, search: ReturnType<typeof import('./subtitle-search.js').createSubtitleSearch>, upscale: import('./upscale.js').Upscale }} Tools */
 
 /** Watched from here on, as Plex counts it. */
 const WATCHED_AT = 0.9;
@@ -45,7 +45,7 @@ function doneAt(item) {
  *   api, media, stream: where the TV finds these, "/api/movies", "/media/movie" and "/stream/movie"; full: everything Plex knows about one, only
  *   when it is in a chosen library; listed: what the lists show of it, corrected here at once
  */
-export function createPlayback({ plex, tools: { streams: converted, captions, upscale }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
+export function createPlayback({ plex, tools: { streams: converted, captions, search, upscale }, api, media: mediaAt, stream: streamAt = '', full, listed, watchedChanged = async () => {}, wanted = async () => ({ trueHd: false, dolbyVision: false }), isAnime = async () => false }) {
   /** Those that reached the end in this play. @type {Set<string>} */
   const finished = new Set();
 
@@ -112,8 +112,28 @@ export function createPlayback({ plex, tools: { streams: converted, captions, up
     };
   }
 
+  /** Its subtitles as the TV gets them. @param {string} id @param {Json} media */
+  const tracks = (id, media) => captionsOf(media).map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred, source: s.source, picture: s.picture }));
+
+  /** @param {string} id @returns {import('./subtitle-search.js').Look} */
+  const playing = (id) => async (again) => {
+    const item = await full(id, again);
+    const media = bestMedia(item);
+    if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
+    return { item, media };
+  };
+
   return {
     setWatched,
+
+    /** Subtitles for it on the internet. @param {string} id */
+    findSubtitles: (id) => search.find(id, playing(id)),
+
+    /** Adds one of those found to the video. @param {string} id @param {string} pick chosen: the new one's path */
+    async getSubtitles(id, pick) {
+      const { media, track } = await search.get(id, pick, playing(id));
+      return { subtitles: tracks(id, media), chosen: `${api}/${id}/subtitles/${track}` };
+    },
 
     /**
      * Turns upscaling on or off, for this video and the next ones. On, it answers once the first pieces are made.
@@ -165,7 +185,6 @@ export function createPlayback({ plex, tools: { streams: converted, captions, up
       const { sound, convert, vision } = extra === '' ? await chosen(id, item) : { sound: streams(media, 2)[0], convert: false, vision: null };
       const withoutVision = !!vision && !vision.on;
       const own = `${id}${extra === '' ? '' : `/extra/${extra}`}`;
-      const subtitles = extra === '' ? captionsOf(media) : [];
       return {
         title: String(what.title),
         path: convert ? `${streamAt}/${id}.m3u8` : `${mediaAt}/${own}`,
@@ -179,7 +198,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, up
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: '',
         upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
-        subtitles: subtitles.map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred, source: s.source, picture: s.picture })),
+        subtitles: extra === '' ? tracks(id, media) : [],
+        subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
         stats: statsOf(media, sound, convert, withoutVision),
       };
