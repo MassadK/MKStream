@@ -34,7 +34,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - Subtitles: `lib/captions.js` lists them and reads files beside the video, or tracks inside it straight from the `.mkv`
   (`matroska.js`, by its index when it has one) or `.mp4` (`mp4.js`, text only). Disc subtitles are pictures (`pgs.js`), made one by one as they are asked for.
   Each says its `source`: `file` beside the video, `video` inside it, `internet` when Plex downloaded it.
-- More subtitles from the internet, Arabic and English: `lib/subtitle-search.js` asks the sites the owner set up (`subdl.js`, `opensubtitles.js`), whose keys
+- More subtitles from the internet, Arabic and English: `lib/subtitle-search.js` asks the sites the owner set up (`subdl.js`, `opensubtitles.js`), whose answers are kept for a day (free searches and downloads are counted) and whose keys
   are typed on the page `/subtitles` and kept in `data` (`subtitle-sites.js`); never log an address of theirs, it can hold a key. What is picked is kept in
   `data/subtitles` (`saved-subtitles.js`) and added to what Plex says of the video; Plex and the film's folder stay as they are. Without any site Plex is asked,
   which asks OpenSubtitles; its downloads have failed for everybody since August 2026. Looking changes nothing; only the

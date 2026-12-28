@@ -55,6 +55,7 @@ export function createOpenSubtitles({ key, name, password, fetchSite }) {
 
   return {
     name: NAME,
+    most: 5,
     async check() {
       await search({ imdb_id: 111161, languages: 'en' });
       await signIn();

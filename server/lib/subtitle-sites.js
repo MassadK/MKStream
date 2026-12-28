@@ -9,7 +9,8 @@ import { createSubdl } from './subdl.js';
 /** What a video is, for a site. The ids, title and year are the show's for an episode. @typedef {{ imdb: string, tmdb: string, title: string, year: number, season: number, episode: number, hash: string }} About season, episode: -1 for a film */
 /** @typedef {{ ref: string, release: string, hearingImpaired: boolean, forced: boolean, rough: boolean, exact: boolean, score: number }} Offer
  *    ref: what the site needs to send it; rough: translated by a machine; exact: made for this very file */
-/** @typedef {{ name: string, check: () => Promise<void>, find: (about: About, language: 'ar' | 'en') => Promise<Offer[]>, get: (ref: string, about: About) => Promise<{ bytes: Buffer, codec: string }> }} Site */
+/** most: as many of its subtitles as one search shows, in both languages together; the owner's choice. */
+/** @typedef {{ name: string, most: number, check: () => Promise<void>, find: (about: About, language: 'ar' | 'en') => Promise<Offer[]>, get: (ref: string, about: About) => Promise<{ bytes: Buffer, codec: string }> }} Site */
 /** @typedef {{ subdlKey: string, openSubtitlesKey: string, openSubtitlesName: string, openSubtitlesPassword: string }} Keys */
 /** @typedef {ReturnType<typeof createSubtitleSites>} SubtitleSites */
 

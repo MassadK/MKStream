@@ -48,6 +48,7 @@ export function createSubdl({ key, fetchSite }) {
 
   return {
     name: NAME,
+    most: 10,
     check: async () => void (await ask(KNOWN)),
 
     async find({ imdb, tmdb, title, year, season, episode }, language) {
