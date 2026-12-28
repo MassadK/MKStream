@@ -69,7 +69,16 @@ export function createSubdl({ key, fetchSite }) {
     },
 
     async get(ref, { season, episode }) {
-      const files = unzip(await bytesOf(await send(new URL(ref, FILES), { headers: { 'x-api-key': key } }), NAME)).filter((f) => FORMS.test(f.name) && !f.name.startsWith('__MACOSX'));
+      const url = new URL(ref, FILES);
+      let res = await send(url, { headers: { 'x-api-key': key } });
+      if (!res.ok) {
+        // Some are only sent to the address as the site gave it, with the key in it.
+        await res.body?.cancel();
+        url.searchParams.set('api_key', key);
+        res = await send(url);
+      }
+      if (res.status === 404) throw problem("SubDL lists this one but doesn't have it any more. Try another one.", 502);
+      const files = unzip(await bytesOf(res, NAME)).filter((f) => FORMS.test(f.name) && !f.name.startsWith('__MACOSX'));
       const one = episode < 0 || files.length === 1 ? files[0] : files.find((f) => isEpisode(f.name.replace(/^.*[\\/]/, ''), season, episode));
       if (!one) throw problem(files.length ? "This one doesn't have this episode in it. Try another one." : "This one is in a form the TV can't show. Try another one.", 409);
       try {
