@@ -4,7 +4,7 @@ import { extrasOf, problem } from './details.js';
 import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { onlySoundOfMp4, plainMp4 } from './mp4.js';
-import { languagesOf, pickSound } from './sound.js';
+import { animeVoices, languagesOf, pickSound, soundChoice } from './sound.js';
 import { sentAsItIs, sentByPlex, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
 import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
@@ -67,7 +67,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const media = bestMedia(item);
     const { trueHd, dolbyVision, language } = await wanted(id);
     const sounds = media ? streams(media, 2) : [];
-    const { alone, ...sound } = pickSound(sounds, trueHd, language);
+    const { alone, ...sound } = pickSound(sounds, trueHd, language || (sounds.length > 1 && (await isAnime(id)) ? animeVoices(sounds) : ''));
     // The TV picks among several in its own way, so it finds only the right one.
     const others = media && sound.sound && !sound.convert && sounds.length > 1 ? await hidden(media, 'sound', Number(sound.sound.index ?? -1)) : [];
     // They can't be hidden, and the TV would surely take another: Plex sends the right one.
@@ -265,6 +265,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
       const choice = extra === '' ? await chosen(id, item) : null;
       const { sound, convert, vision, languages } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null, languages: null };
+      const sounds = streams(media, 2);
+      if (choice && sounds.length > 1) console.log(soundChoice(sounds, sound, (await wanted(id)).language ?? ''));
       const source = choice && vision?.on ? mp4Of(choice) : null;
       const got = source && (await repacked.prepare(source, true));
       const asMp4 = got?.state === 'ready';
