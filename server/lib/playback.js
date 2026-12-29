@@ -154,6 +154,21 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     };
   }
 
+  /** What Plex is being told of videos that ended, so none is started before it knows. */
+  let freeing = Promise.resolve();
+  /**
+   * Tells Plex that a video isn't playing any more, with the place it has there now. Until then Plex refuses to convert the same video again.
+   * @param {string} id
+   */
+  function free(id) {
+    const told = freeing.then(async () => {
+      const item = await full(id, true);
+      await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state: 'stopped', time: Number(item.viewOffset ?? 0), duration: Number(item.duration ?? 0) });
+    });
+    freeing = told.catch(() => {});
+    return told;
+  }
+
   /** Its subtitles as the TV gets them. @param {string} id @param {Json} media */
   const tracks = (id, media) => captionsOf(media).map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred, source: s.source, picture: s.picture }));
 
@@ -254,7 +269,15 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const item = await full(id);
       const { media, sound } = await chosen(id, item);
       if (!media?.Part?.[0] || !sound) throw problem('Plex has no file for this one.', 404);
-      return converted.start({ id, media: item.Media.indexOf(media), part: String(media.Part[0].id), sound });
+      const video = { id, media: item.Media.indexOf(media), part: String(media.Part[0].id), sound };
+      await freeing;
+      return converted.start(video).catch(async (e) => {
+        if (e.answered !== 400) throw e;
+        // It still counts as playing, because its end never reached Plex: the TV was unplugged, or the PC started again.
+        console.log(`Plex refused to convert ${id}: told it that the last play is over, and asked again.`);
+        await free(id);
+        return converted.start(video);
+      });
     },
 
     /** What the TV's player needs. @param {string} id @param {string} [extra] an extra's number, '' for the video itself */
@@ -307,12 +330,11 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
 
     /** The TV says where it is, so Plex can go on from there on any device. @param {string} id @param {{ state?: unknown, timeMs?: unknown, lengthMs?: unknown }} told */
     async progress(id, told) {
-      if (told.state === 'left' || told.state === 'stopped') {
-        converted.stop(id);
-        stopUpscale(id);
-      }
+      const ended = told.state === 'left' || told.state === 'stopped';
+      const wasConverted = ended && converted.stop(id);
+      if (ended) stopUpscale(id);
       // Left before its picture came: its place stays where it was.
-      if (told.state === 'left') return;
+      if (told.state === 'left') return wasConverted ? free(id) : undefined;
       const [item, all] = [await listed(id), await full(id)];
       const state = ['playing', 'paused', 'stopped'].includes(String(told.state)) ? String(told.state) : 'playing';
       // Plex knows no length for a file it hasn't looked into: the TV's player does.
@@ -320,7 +342,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
       const done = duration > 0 && time >= doneAt({ ...all, duration });
       // It counts as watched already: a place in its credits would bring it back to Continue watching.
-      if (done && finished.has(id)) return;
+      if (done && finished.has(id)) return wasConverted ? free(id) : undefined;
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
       if (done) {
         finished.add(id);

@@ -207,7 +207,29 @@ test('the TrueHD switch is kept for the movie, and the converted video comes in 
   plex.asked.length = 0;
   await post('/api/movies/103/progress', { state: 'left' });
   assert.equal((await fetch(new URL('00001.ts', again))).status, 404);
-  assert.ok(!plex.asked.some((a) => a.includes('/:/timeline')));
+  const told = () => plex.asked.filter((a) => a.includes('/:/timeline'));
+  // Plex hears that it is over, with the place it had, or it wouldn't convert it again.
+  assert.equal(told().length, 1);
+  assert.match(told()[0] ?? '', /state=stopped&time=0&/);
+  const starts = async () => (await fetch(base + path)).status;
+  assert.equal(await starts(), 200);
+  // Its end never reached Plex: it is told so, and asked again.
+  await post('/api/movies/103/language', { language: '' });
+  plex.asked.length = 0;
+  assert.equal(await starts(), 200);
+  assert.equal(told().length, 1);
+  // Left after it counted as watched, it can be opened again too.
+  const { durationMs } = await get('/api/movies/103/play');
+  await post('/api/movies/103/progress', { state: 'playing', timeMs: durationMs });
+  plex.asked.length = 0;
+  await post('/api/movies/103/progress', { state: 'stopped', timeMs: durationMs });
+  assert.match(told()[0] ?? '', /state=stopped&time=0&/);
+  assert.equal(await starts(), 200);
+  // One that was sent as it is needs none of this.
+  plex.asked.length = 0;
+  await post('/api/movies/101/progress', { state: 'left' });
+  assert.equal(told().length, 0);
+  await post('/api/movies/103/watched', { on: false });
   await post('/api/movies/103/trueHd', { on: false });
   assert.equal((await post('/api/movies/999/trueHd', { on: true })).status, 404);
 });

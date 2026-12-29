@@ -219,6 +219,8 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
   /** Everything it was asked that changes something. @type {string[]} */
   const asked = [];
   let session = '';
+  /** Videos that count as playing: Plex refuses to convert one of them again. @type {Set<string>} */
+  const held = new Set();
 
   /** As Plex lists a movie: only its first genres and people, and no word on HDR. @param {any} f */
   const brief = ({ hdr, imdb, Country, tagline, Media, Collection, ...f }) => ({ ...f, Genre: f.Genre.slice(0, 2), Role: f.Role.slice(0, 3), Media: Media.map((/** @type {any} */ m) => ({ ...m, Part: m.Part.map((/** @type {any} */ { Stream, ...p }) => p) })) });
@@ -333,11 +335,18 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
       }
       return void res.writeHead(200).end();
     }
-    if (path === '/:/timeline') return void res.writeHead(200).end();
+    if (path === '/:/timeline') {
+      if (q.get('state') === 'stopped') held.delete(q.get('key') ?? '');
+      return void res.writeHead(200).end();
+    }
     if (path === '/transcode/sessions') return say({ size: session ? 1 : 0, ...(session ? { TranscodeSession: [{ key: `/transcode/sessions/${session}`, videoDecision: 'copy', audioDecision: 'transcode', sourceVideoCodec: 'hevc', videoCodec: 'hevc', sourceAudioCodec: 'dca', audioCodec: 'eac3', audioChannels: 6, speed: 6.24, transcodeHwRequested: true }] } : {}) });
     if (path.startsWith(STREAM)) {
       const what = path.slice(STREAM.length);
-      if (what === 'start.m3u8') session = q.get('session') ?? '';
+      if (what === 'start.m3u8' && held.has(q.get('path') ?? '')) return none(400);
+      if (what === 'start.m3u8') {
+        session = q.get('session') ?? '';
+        held.add(q.get('path') ?? '');
+      }
       if (what === 'stop') session = '';
       // Not for a player it only knows as an LG TV.
       if (what === 'start.m3u8' && req.headers['x-plex-client-profile-name'] !== 'generic') return none(400);

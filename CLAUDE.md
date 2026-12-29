@@ -23,7 +23,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   `shows.find()`, so a library that wasn't chosen is never served. Plex addresses and tokens never reach
   the TV: pictures are `/pic/…`.
 - Sound: the TV has no TrueHD, DTS, FLAC or Opus. `lib/sound.js` picks the track, `lib/stream.js` has Plex convert it (HLS, picture
-  passed on, but as HDR10).
+  passed on, but as HDR10). Plex refuses (400) to convert a video again until a "stopped" timeline says the last play is over: `free()` in `playback.js`.
 - Spoken language: chosen for a movie or a whole show (`lib/switches.js`), on its page or beside the subtitles, only when the file has several.
   LG's player takes the soundtrack the file marks as default, so the others are always hidden from it on the way (`onlySound`, the same kind of patch as for Dolby Vision);
   when a file can't be read or is of another kind, Plex converts the right one.
