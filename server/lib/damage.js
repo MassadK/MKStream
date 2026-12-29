@@ -14,7 +14,7 @@ const PLACES = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9];
 export const unknown = (media) => !streams(media, 1).length && !streams(media, 2).length;
 
 /** A file being downloaded has its full size from the start, but takes up only what has arrived. */
-const WHOLE = 0.98;
+const WHOLE = 0.999;
 
 /** Whether a file on this PC's disk is still missing something. @param {string} file */
 export async function partial(file) {
