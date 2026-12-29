@@ -90,7 +90,7 @@ std::string PlayerScreen::label(Btn b) const {
     case Btn::Play: return svc_.video.playing() ? "Pause" : "Play";
     case Btn::Forward10: return "Forward 10 seconds";
     case Btn::Stats: return stats_ ? "Hide stats" : "Show stats";
-    case Btn::Upscale: return up_ == Up::On ? "Upscale is on" : up_ == Up::Asked ? "Upscale is starting" : "Upscale to 4K";
+    case Btn::Upscale: return upscaled() ? "Upscale is on" : up_ == Up::Asked && !up_plain_ ? "Upscale is starting" : "Upscale to 4K";
     case Btn::Service: return "LG service menu";
   }
   return "";
@@ -102,7 +102,8 @@ void PlayerScreen::begin(int64_t at_ms) {
   up_stills_ = 0;
   ++up_ask_;
   // The PC cuts the whole video into pieces, so it needs its length: one it doesn't know is told by the TV's player first.
-  if (!item_.upscale_on || length_ms() <= 0) return start(at_ms);
+  up_plain_ = !item_.upscale_on;
+  if ((up_plain_ && item_.prepare.empty()) || length_ms() <= 0) return start(at_ms);
   svc_.video.hold(at_ms);
   up_held_ = true;
   ask_upscaled();
@@ -223,8 +224,8 @@ void PlayerScreen::seek_to(int64_t ms) {
 void PlayerScreen::ask_upscaled() {
   up_ = Up::Asked;
   const int64_t length = length_ms();
-  const std::string body = "{\"on\":true,\"atMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length) + "}";
-  app::request<data::Upscaled>(svc_, alive_, {item_.upscale, body, false, kUpscaleAskMs}, data::read_upscaled, [this, ask = ++up_ask_](data::Upscaled up, const std::string& problem) {
+  const std::string body = std::string("{") + (up_plain_ ? "" : "\"on\":true,") + "\"atMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length) + "}";
+  app::request<data::Upscaled>(svc_, alive_, {up_plain_ ? item_.prepare : item_.upscale, body, false, kUpscaleAskMs}, data::read_upscaled, [this, ask = ++up_ask_](data::Upscaled up, const std::string& problem) {
     if (ask != up_ask_) return;
     if (!problem.empty() || up.path.empty()) return leave_upscaled(problem.empty() ? "The PC's answer can't be read." : problem);
     play_upscaled(up);
@@ -242,10 +243,10 @@ void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   }
   up_held_ = false;
   up_ = Up::On;
-  item_.upscale_on = true;
+  item_.upscale_on = !up_plain_;
   note_ = up.note;
   up_watch_.moved(last_ms_);
-  logx::info("upscale: on");
+  logx::info(up_plain_ ? "converted by the PC" : "upscale: on");
   up_now_ = up;
   load_upscaled(at);
 }
@@ -273,16 +274,22 @@ void PlayerScreen::leave_upscaled(const std::string& why, int64_t still_ms) {
   const bool plays_as_it_is = up_ == Up::Asked && !up_held_;
   const int64_t at = std::max<int64_t>(0, v.position_ms() - still_ms);
   const bool paused = up_ == Up::On && v.shown() && !v.playing() && !v.failed();
-  logx::info("upscale: off. " + why);
+  logx::info((up_plain_ ? "converted by the PC: off. " : "upscale: off. ") + why);
   up_ = Up::Off;
   up_held_ = false;
   ++up_ask_;
-  item_.upscale_on = false;
-  app::tell(svc_, item_.upscale, "{\"on\":false}");
-  if (!why.empty()) note_ = "Upscale is off. " + why;
+  if (up_plain_) {
+    // Plex converts it then.
+    item_.prepare.clear();
+    note_ = "Plex converts this one now. " + why;
+  } else {
+    item_.upscale_on = false;
+    app::tell(svc_, item_.upscale, "{\"on\":false}");
+    if (!why.empty()) note_ = "Upscale is off. " + why;
+  }
   if (plays_as_it_is) return;
   v.stop();
-  start(at);
+  begin(at);
   up_paused_ = paused;
 }
 
@@ -293,7 +300,10 @@ void PlayerScreen::follow_upscale(float now) {
     v.pause();
   }
   // Its length is known now.
-  if (up_ == Up::Off && item_.upscale_on && v.shown() && length_ms() > 0) ask_upscaled();
+  if (up_ == Up::Off && item_.upscale_on && v.shown() && length_ms() > 0) {
+    up_plain_ = false;
+    ask_upscaled();
+  }
   if (up_ != Up::On) return;
   // Once it has played, a stop is the TV's: another app may have needed the player. Play goes on from there.
   if (v.failed() && !v.shown()) return leave_upscaled("The TV couldn't play the PC's picture.");
@@ -394,6 +404,7 @@ void PlayerScreen::speak(const std::string& language) {
     logx::info("language: " + now.languages.now);
     if (!now.note.empty()) complain(now.note);
     item_.path = now.path;
+    item_.prepare = std::move(now.prepare);
     item_.languages = std::move(now.languages);
     item_.stats = std::move(now.stats);
     item_.hdr = now.hdr;
@@ -462,10 +473,10 @@ data::Rows PlayerScreen::stats() const {
 }
 
 void PlayerScreen::follow_sent(float now) {
-  const bool upscaled = up_ == Up::On;
+  const bool made = up_ == Up::On;
   std::string from;
   // Without converting, what came with the video holds. An extra has no place that is kept, and is never converted.
-  if (!item_.progress.empty() && (upscaled || item_.path.ends_with(".m3u8"))) from = item_.progress.substr(0, item_.progress.rfind('/')) + (upscaled ? "/sent?upscaled=1" : "/sent");
+  if (!item_.progress.empty() && (made || item_.path.ends_with(".m3u8"))) from = item_.progress.substr(0, item_.progress.rfind('/')) + (!made ? "/sent" : up_plain_ ? "/sent?plain=1" : "/sent?upscaled=1");
   if (from != sent_from_) {
     sent_from_ = from;
     sent_.clear();
@@ -548,7 +559,7 @@ void PlayerScreen::draw(ui::Ctx& c) {
     c.text.draw_centered(c.r, {Font::SemiBold, 34, kWhite}, kScreenW / 2, 440, "The TV stopped the video. Press Play to go on.");
     c.text.draw_centered(c.r, {Font::Regular, 24, kSoft}, kScreenW / 2, 500, v.state());
   } else if (!v.shown() || v.buffering()) {
-    c.text.draw_centered(c.r, {Font::Medium, 28, kWhite}, kScreenW / 2, 500, up_held_ ? "The PC is upscaling this one…" : "Loading…");
+    c.text.draw_centered(c.r, {Font::Medium, 28, kWhite}, kScreenW / 2, 500, up_held_ ? (up_plain_ ? "The PC is converting this one…" : "The PC is upscaling this one…") : "Loading…");
   }
 }
 
@@ -557,7 +568,7 @@ void PlayerScreen::draw_controls(ui::Ctx& c) {
   c.text.draw_centered(c.r, {Font::SemiBold, 54, kWhite}, kScreenW / 2, 48, item_.title);
   c.text.draw_centered(c.r, {Font::Regular, 27, kSoft}, kScreenW / 2, 128, item_.line);
   ui::clock(c, kBarX + kBarW, 64, 28);
-  if (up_ != Up::Off) {
+  if (up_ != Up::Off && !up_plain_) {
     const gfx::TextStyle st{Font::Regular, 24, kWhite, 52};
     const std::string said = up_ == Up::On ? "Upscaled to 4K" : "Upscaling to 4K…";
     const float w = c.text.measure(st, said) + 48;
@@ -699,7 +710,17 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
     case Btn::Play: toggle_play(); break;
     case Btn::Stats: stats_ = !stats_; break;
     case Btn::Upscale:
-      if (up_ == Up::Off) ask_upscaled();
+      if (up_plain_ && up_ != Up::Off) {
+        // The PC makes one at a time, so what plays now can't go on meanwhile.
+        const auto& v = svc_.video;
+        const bool paused = up_paused_ || (v.shown() && !v.playing() && !v.failed());
+        item_.upscale_on = true;
+        begin(v.position_ms());
+        up_paused_ = paused;
+      } else if (up_ == Up::Off) {
+        up_plain_ = false;
+        ask_upscaled();
+      }
       else leave_upscaled("");
       break;
     case Btn::Service:

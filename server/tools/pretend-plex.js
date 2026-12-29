@@ -67,6 +67,8 @@ function show(i) {
     Array.from({ length: many }, (_, e) => {
       const at = n++;
       const key = 30_000 + i * 200 + at;
+      // As many anime files are: a picture and sound the TV has no player for.
+      const tenBit = title === 'Cloud Post Office' && s === 1;
       const duration = (anime ? 24 : 47 + (e % 5)) * 60_000;
       return {
         ratingKey: String(key),
@@ -87,12 +89,12 @@ function show(i) {
         thumb: `/library/metadata/${key}/thumb/1?${STILLS[(at + i) % STILLS.length]}`,
         Marker: [{ type: 'intro', startTimeOffset: 4000, endTimeOffset: 20_000 }, { type: 'credits', startTimeOffset: duration - 90_000, endTimeOffset: duration, final: true }],
         Media: [{
-          videoResolution: anime ? '1080' : '4k', videoCodec: 'hevc', audioCodec: 'eac3', width: 1280, height: 720, container: 'mp4',
+          videoResolution: anime ? '1080' : '4k', videoCodec: tenBit ? 'h264' : 'hevc', audioCodec: tenBit ? 'flac' : 'eac3', width: 1280, height: 720, container: 'mp4',
           Part: [{
             key: `/library/parts/${key}/1/file.mp4`, file: `D:\\TV\\${title}\\Season ${s + 1}\\${title} s${s + 1}e${e + 1}.mkv`, size: 2_100_000_000,
             Stream: [
-              { id: key * 10, streamType: 1, codec: 'hevc' },
-              { id: key * 10 + 1, streamType: 2, codec: 'eac3', language: anime ? 'Japanese' : 'English', languageCode: anime ? 'jpn' : 'eng', channels: 6, selected: true },
+              { id: key * 10, streamType: 1, codec: tenBit ? 'h264' : 'hevc', ...(tenBit ? { bitDepth: 10, profile: 'high 10', frameRate: 23.976 } : {}) },
+              { id: key * 10 + 1, streamType: 2, codec: tenBit ? 'flac' : 'eac3', language: anime ? 'Japanese' : 'English', languageCode: anime ? 'jpn' : 'eng', channels: 6, selected: true },
               { id: key * 10 + 2, streamType: 3, codec: 'srt', language: 'Arabic', languageCode: 'ara', key: `/library/streams/${key * 10 + 2}?ar` },
             ],
           }],
