@@ -25,7 +25,7 @@ constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move
 constexpr float kReportMs = 10'000;
 constexpr float kCuesAgainMs = 1500, kCuesAfterProblemMs = 5000;
 constexpr int kSearchMs = 45'000;      // a site on the internet answers, then Plex fetches the file
-constexpr uint64_t kStillMs = 10'000;    // LG's player sometimes stands still in the upscaled video: brought back after this long
+constexpr uint64_t kStillMs = 6000;    // LG's player sometimes stands still in the upscaled video: brought back after this long (well, it never stood for 4 s)
 constexpr int kStills = 2;             // as many times, then the video goes on without
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
