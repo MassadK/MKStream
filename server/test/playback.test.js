@@ -229,6 +229,13 @@ test('the TrueHD switch is kept for the movie, and the converted video comes in 
   plex.asked.length = 0;
   await post('/api/movies/101/progress', { state: 'left' });
   assert.equal(told().length, 0);
+  // What Plex would do, asked without starting anything, and without a name.
+  plex.asked.length = 0;
+  const why = await get('/stream/movie/103/decision');
+  assert.deepEqual(why.plex.streams.map((/** @type {any} */ s) => [s.kind, s.decision, s.codec]), [['picture', 'copy', 'hevc'], ['sound', 'transcode', 'eac3']]);
+  assert.equal((await get('/stream/movie/103/decision?way=before')).plex.streams[1].codec, 'mp3');
+  assert.ok(!/itself|token/i.test(JSON.stringify(why)));
+  assert.ok(plex.asked.every((a) => a.includes('/decision?')));
   await post('/api/movies/103/watched', { on: false });
   await post('/api/movies/103/trueHd', { on: false });
   assert.equal((await post('/api/movies/999/trueHd', { on: true })).status, 404);

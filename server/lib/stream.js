@@ -7,14 +7,20 @@ import { randomUUID } from 'node:crypto';
 
 const AT = '/video/:/transcode/universal';
 /** Plex's own idea of an LG TV would convert the picture too, so it is asked as a player that says itself what it can do. */
-const PLAYER = {
-  'X-Plex-Platform': 'Chrome',
-  'X-Plex-Product': 'Plex Web',
-  'X-Plex-Client-Profile-Name': 'generic',
-  'X-Plex-Client-Profile-Extra':
-    'add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=eac3,ac3)' +
-    '+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=6&replace=true)',
+const PLAYER = { 'X-Plex-Platform': 'Chrome', 'X-Plex-Product': 'Plex Web', 'X-Plex-Client-Profile-Name': 'generic' };
+/** What it can play. Without "replace" Plex keeps a target of its own of the same kind, and ours counts for nothing. @param {boolean} replace @param {string} [more] */
+const able = (replace, more = '') =>
+  `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=eac3,ac3${replace ? '&replace=true' : ''})` +
+  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=6&replace=true)${more}`;
+const ABLE = able(true);
+/** Other ways to say it, only to see what Plex makes of them. @type {Record<string, string>} */
+const ALSO = {
+  now: ABLE,
+  before: able(false),
+  'ten-bit': able(true, '+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=10&replace=true)'),
 };
+/** Plex knows by then what it converts. */
+const TELL_MS = 5000;
 /** A player may ask for the same start twice. */
 const SAME_MS = 10_000;
 const PING_MS = 30_000;
@@ -37,18 +43,34 @@ export function createStreams({ plex }) {
     return true;
   }
 
+  /** How Plex is asked for a video. @param {string} session @param {Video} video @param {string} [can] @returns {[Record<string, string | number>, Record<string, string>]} */
+  const order = (session, { id, media }, can = ABLE) => [
+    {
+      path: `/library/metadata/${id}`, mediaIndex: media, partIndex: 0, protocol: 'hls', fastSeek: 1, directPlay: 0, directStream: 1, directStreamAudio: 1,
+      videoResolution: '3840x2160', videoQuality: 100, maxVideoBitrate: 200_000, subtitles: 'none', audioBoost: 100, session, transcodeSessionId: session,
+    },
+    { ...PLAYER, 'X-Plex-Client-Profile-Extra': can, 'X-Plex-Session-Identifier': session },
+  ];
+
   /** @param {string} session @param {Video} video */
-  async function begin(session, { id, media, part, sound }) {
+  async function begin(session, video) {
+    const { part, sound } = video;
     // Plex converts the track chosen in it, the same choice its own players make.
     if (!sound.selected) await plex.send('PUT', `/library/parts/${part}`, { audioStreamID: sound.id, allParts: 1 });
-    return plex.text(
-      `${AT}/start.m3u8`,
-      {
-        path: `/library/metadata/${id}`, mediaIndex: media, partIndex: 0, protocol: 'hls', fastSeek: 1, directPlay: 0, directStream: 1, directStreamAudio: 1,
-        videoResolution: '3840x2160', videoQuality: 100, maxVideoBitrate: 200_000, subtitles: 'none', audioBoost: 100, session, transcodeSessionId: session,
-      },
-      { ...PLAYER, 'X-Plex-Session-Identifier': session },
-    );
+    return plex.text(`${AT}/start.m3u8`, ...order(session, video));
+  }
+
+  /** What Plex says of its converting. @param {string} session @returns {Promise<Record<string, any> | null>} */
+  async function sessionOf(session) {
+    const all = await plex.get('/transcode/sessions').catch(() => null);
+    return (all?.TranscodeSession ?? []).find((/** @type {Record<string, any>} */ s) => String(s.key).split('/').at(-1) === session) ?? null;
+  }
+
+  /** For the log: whether Plex passes the picture on, as it should. @param {string} session */
+  async function tell(session) {
+    if (now?.id !== session) return;
+    const s = await sessionOf(session);
+    if (s) console.log(`converted: picture ${s.videoDecision}, ${s.sourceVideoCodec} to ${s.videoCodec}. Sound ${s.audioDecision}, ${s.sourceAudioCodec} to ${s.audioCodec}`);
   }
 
   return {
@@ -65,7 +87,9 @@ export function createStreams({ plex }) {
       timer.unref();
       const mine = (now = { id, of, at: Date.now(), used: Date.now(), list: begin(id, video), timer });
       try {
-        return await mine.list;
+        const list = await mine.list;
+        setTimeout(() => void tell(id), TELL_MS).unref();
+        return list;
       } catch (e) {
         if (now === mine) stop();
         throw e;
@@ -81,9 +105,20 @@ export function createStreams({ plex }) {
 
     /** What Plex says of its converting, null when it converts nothing for this video or doesn't say. @param {string} video @returns {Promise<Record<string, any> | null>} */
     async converting(video) {
-      const id = now?.of.startsWith(`${video}/`) ? now.id : '';
-      const all = id ? await plex.get('/transcode/sessions').catch(() => null) : null;
-      return (all?.TranscodeSession ?? []).find((/** @type {Record<string, any>} */ s) => String(s.key).split('/').at(-1) === id) ?? null;
+      return now?.of.startsWith(`${video}/`) ? sessionOf(now.id) : null;
+    },
+
+    /** What Plex would do with a video, without starting anything. @param {Video} video @param {string} way one of ALSO */
+    async decision(video, way) {
+      const id = randomUUID();
+      const [params, sent] = order(id, video, ALSO[way] ?? ABLE);
+      const said = JSON.parse(await plex.text(`${AT}/decision`, params, sent)).MediaContainer ?? {};
+      const medium = said.Metadata?.[0]?.Media?.[0];
+      const only = (/** @type {Record<string, any>} */ s) => ({ kind: s.streamType === 1 ? 'picture' : 'sound', decision: s.decision, codec: s.codec, bitDepth: s.bitDepth, profile: s.profile, level: s.level, channels: s.channels });
+      return {
+        way: way in ALSO ? way : 'now', chosenInPlex: !!video.sound.selected, general: said.generalDecisionText, converting: said.transcodeDecisionText,
+        streams: (medium?.Part?.[0]?.Stream ?? []).filter((/** @type {Record<string, any>} */ s) => s.streamType < 3).map(only),
+      };
     },
 
     stop,

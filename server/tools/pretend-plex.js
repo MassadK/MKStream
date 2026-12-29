@@ -342,6 +342,10 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
     if (path === '/transcode/sessions') return say({ size: session ? 1 : 0, ...(session ? { TranscodeSession: [{ key: `/transcode/sessions/${session}`, videoDecision: 'copy', audioDecision: 'transcode', sourceVideoCodec: 'hevc', videoCodec: 'hevc', sourceAudioCodec: 'dca', audioCodec: 'eac3', audioChannels: 6, speed: 6.24, transcodeHwRequested: true }] } : {}) });
     if (path.startsWith(STREAM)) {
       const what = path.slice(STREAM.length);
+      if (what === 'decision') {
+        const own = String(req.headers['x-plex-client-profile-extra']).includes('audioCodec=eac3,ac3&replace=true');
+        return say({ generalDecisionText: 'Direct play not available; Conversion OK.', transcodeDecisionText: 'Direct stream', Metadata: [{ title: 'Kept to itself', Media: [{ Part: [{ file: '/kept/to/itself.mkv', Stream: [{ streamType: 1, decision: 'copy', codec: 'hevc', bitDepth: 10 }, { streamType: 2, decision: 'transcode', codec: own ? 'eac3' : 'mp3', channels: 6 }] }] }] }] });
+      }
       if (what === 'start.m3u8' && held.has(q.get('path') ?? '')) return none(400);
       if (what === 'start.m3u8') {
         session = q.get('session') ?? '';
