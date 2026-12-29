@@ -177,7 +177,10 @@ void Video::on_message(const char* kind, const std::string& text) {
   bool mute_again = false;
   {
     std::lock_guard lock(mu_);
-    if (r["bufferRange"].valid()) still_.begins(r["bufferRange"]["beginTime"].integer(), ticks_ms());
+    if (const auto range = r["bufferRange"]; range.valid()) {
+      still_.begins(range["beginTime"].integer(), ticks_ms());
+      still_.ahead(range["remainingTime"].integer(1), ticks_ms());
+    }
     for (const char* what : {"playing", "paused", "seekDone", "bufferingStart", "bufferingEnd", "loadCompleted"})
       if (r[what].valid()) still_.stirred(ticks_ms());
     if (r["playing"].valid()) {
@@ -473,11 +476,6 @@ uint64_t Video::still_ms() const {
   if (!playing_ || buffering_ || ended_ || failed_) return 0;
   std::lock_guard lock(mu_);
   return still_.lasts(ticks_ms());
-}
-
-int64_t Video::still_at_ms() const {
-  std::lock_guard lock(mu_);
-  return still_.at_ms();
 }
 
 void Video::clock_run(bool on) {

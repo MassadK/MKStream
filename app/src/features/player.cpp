@@ -26,6 +26,7 @@ constexpr float kReportMs = 10'000;
 constexpr float kCuesAgainMs = 1500, kCuesAfterProblemMs = 5000;
 constexpr int kSearchMs = 45'000;      // a site on the internet answers, then Plex fetches the file
 constexpr uint64_t kStillMs = 6000;    // LG's player sometimes stands still in the upscaled video: brought back after this long (well, it never stood for 4 s)
+constexpr uint64_t kStillSeekingMs = 15'000;  // while it looks for another place: the PC has to make that first
 constexpr int kStills = 2;             // as many times, then the video goes on without
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
@@ -200,6 +201,16 @@ void PlayerScreen::nudge(int way, int64_t min_ms, bool repeat, float now) {
   pending_at_ = now;
 }
 
+void PlayerScreen::skip(int64_t by_ms) {
+  const int64_t length = length_ms();
+  if (length <= 0) return;
+  const int64_t to = std::clamp<int64_t>(shown_ms() + by_ms, 0, std::max<int64_t>(0, length - 2000));
+  if (up_ != Up::On && !item_.path.ends_with(".m3u8")) return seek_to(to);
+  // The PC starts over at each new place, so several presses count as one jump.
+  pending_ = to;
+  pending_at_ = last_ms_;
+}
+
 void PlayerScreen::seek_to(int64_t ms) {
   pending_ = -1;
   svc_.video.seek(ms);
@@ -228,8 +239,13 @@ void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   note_ = up.note;
   up_watch_.moved(last_ms_);
   logx::info("upscale: on");
-  v.stop();
-  v.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up.path, up.width, up.height, at, true);
+  up_now_ = up;
+  load_upscaled(at);
+}
+
+void PlayerScreen::load_upscaled(int64_t at_ms) {
+  svc_.video.stop();
+  svc_.video.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up_now_.path, up_now_.width, up_now_.height, at_ms, true);
 }
 
 void PlayerScreen::leave_upscaled(const std::string& why) {
@@ -262,10 +278,13 @@ void PlayerScreen::follow_upscale(float now) {
   // Once it has played, a stop is the TV's: another app may have needed the player. Play goes on from there.
   if (v.failed() && !v.shown()) return leave_upscaled("The TV couldn't play the PC's picture.");
   if (v.failed() || v.ended()) return;
-  if (v.shown() && v.still_ms() > kStillMs && length_ms() - v.position_ms() > 5000) {
+  if (const uint64_t still = v.still_ms(); v.shown() && still > (v.seeking() ? kStillSeekingMs : kStillMs) && length_ms() - v.position_ms() > 5000) {
     if (++up_stills_ > kStills) return leave_upscaled("The picture kept standing still.");
-    logx::info("upscale: the picture stands still, sought again");
-    return seek_to(v.still_at_ms());
+    logx::info("upscale: the picture stands still, loaded again");
+    // The clock went on without it. A seek isn't answered any more, so it is loaded anew.
+    pending_ = -1;
+    up_watch_.moved(now);
+    return load_upscaled(std::max<int64_t>(0, v.position_ms() - static_cast<int64_t>(still)));
   }
   using Verdict = data::UpscaleWatch::Verdict;
   switch (up_watch_.look(now, !v.shown() || v.buffering(), v.shown() && !v.playing())) {
@@ -654,8 +673,7 @@ app::Outcome PlayerScreen::press(Btn b, ui::Ctx& c) {
     }
     case Btn::Back10:
     case Btn::Forward10:
-      if (const int64_t length = length_ms(); length > 0)
-        seek_to(std::clamp<int64_t>(shown_ms() + (b == Btn::Forward10 ? kSkipMs : -kSkipMs), 0, std::max<int64_t>(0, length - 2000)));
+      skip(b == Btn::Forward10 ? kSkipMs : -kSkipMs);
       break;
     case Btn::Play: toggle_play(); break;
     case Btn::Stats: stats_ = !stats_; break;
