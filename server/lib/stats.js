@@ -46,7 +46,7 @@ export function sentByPlex({ machine, sound, session }) {
   return sentRows(
     machine,
     picture ? `Converted, ${pictureCodec({ videoCodec: session?.sourceVideoCodec })} to ${pictureCodec({ videoCodec: session?.videoCodec })}` : 'As it is',
-    voice ? `Converted, ${soundOf(sound?.codec, sound?.channels)} to ${soundOf(session?.audioCodec ?? 'eac3', session?.audioChannels)}` : 'As it is',
+    voice ? `Converted, ${soundOf(sound?.codec, sound?.channels)} to ${soundOf(session?.audioCodec ?? (Number(sound?.channels ?? 6) > 2 ? 'eac3' : 'ac3'), session?.audioChannels)}` : 'As it is',
     picture || voice ? joined([machine, how, speed]) : '',
   );
 }
@@ -66,7 +66,7 @@ export function sentConverted(server, media, sound, kept) {
   const bits = streams(media, 1)[0]?.bitDepth;
   return sentRows(
     server,
-    `Converted, ${pictureCodec(media)}${bits ? ` ${bits} bit` : ''} to 8 bit, the same size`,
+    `Converted, ${pictureCodec(media)}${bits ? ` ${bits} bit` : ''} to HEVC 8 bit, the same size`,
     !sound ? '' : kept ? 'As it is' : `Converted, ${soundOf(sound.codec, sound.channels)} to ${soundOf('eac3', Math.min(6, Number(sound.channels ?? 2)))}`,
     'The PC',
   );
