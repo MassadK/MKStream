@@ -21,13 +21,15 @@ Cues read_cues(std::string_view text) {
 }
 
 std::string text_at(const std::vector<Cue>& cues, int64_t ms) {
-  // Everything that began by now; a cue rarely lasts long, so looking back a few is enough to find overlaps.
-  constexpr int kLookBack = 8;
+  // Everything that began by now. A sign can stay while many short lines come and go, and styled subtitles draw one
+  // text several times over itself: each is shown once.
+  constexpr int kLookBack = 300;
+  constexpr size_t kMost = 8;
   auto it = std::upper_bound(cues.begin(), cues.end(), ms, [](int64_t t, const Cue& c) { return t < c.start; });
   std::vector<const Cue*> on;
-  for (int n = 0; it != cues.begin() && n < kLookBack; ++n) {
+  for (int n = 0; it != cues.begin() && n < kLookBack && on.size() < kMost; ++n) {
     --it;
-    if (it->end > ms) on.push_back(&*it);
+    if (it->end > ms && !it->text.empty() && std::none_of(on.begin(), on.end(), [&](const Cue* c) { return c->text == it->text; })) on.push_back(&*it);
   }
   std::string out;
   for (auto c = on.rbegin(); c != on.rend(); ++c) {

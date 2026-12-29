@@ -1,6 +1,7 @@
 #include "features/section.h"
 
 #include <algorithm>
+#include <map>
 #include <utility>
 
 #include "app/request.h"
@@ -33,10 +34,14 @@ void SectionScreen::load() {
 void SectionScreen::take(data::MovieRows fresh) {
   const auto* was = on_all_ ? nullptr : selected();
   const std::string id = was ? was->id : "", row_title = was ? data_.rows[row_].title : "";
+  std::map<std::string, ui::Strip> old;
+  for (size_t r = 0; r < strips_.size(); ++r) old.emplace(data_.rows[r].title, strips_[r]);
   data_ = std::move(fresh);
-  std::vector<ui::Strip> old = std::exchange(strips_, {});
+  strips_.clear();
   for (size_t r = 0; r < data_.rows.size(); ++r) {
-    strips_.push_back(r < old.size() ? old[r] : ui::poster_strip(1.5f));
+    // A row that went or came leaves the others where they were.
+    const auto kept = old.find(data_.rows[r].title);
+    strips_.push_back(kept != old.end() ? kept->second : ui::poster_strip(1.5f));
     strips_[r].set_count(data_.rows[r].items.size());
   }
   rows_scroll_.set_limits(0, data_.rows.empty() ? 0 : static_cast<float>(data_.rows.size() - 1) * kRowStep);

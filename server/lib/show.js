@@ -98,6 +98,8 @@ export function createShow({ plex, shows, matching, tools, switches }) {
     const { item } = await shows.find(id);
     item.viewedLeafCount = episodes.filter(seen).length;
     item.leafCount = episodes.length;
+    // Continue watching goes by it, for a show whose next episode is up.
+    item.lastViewedAt = Math.max(item.lastViewedAt ?? 0, ...episodes.map((e) => e.lastViewedAt ?? 0)) || undefined;
   }
 
   const videos = createPlayback({

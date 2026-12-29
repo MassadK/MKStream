@@ -99,7 +99,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
    */
   function hidden(media, what, index = -1) {
     const file = String(media.Part?.[0]?.file ?? '');
-    const key = `${what}/${index}/${file}`;
+    // A better copy may take the place of a file, under the same name.
+    const key = `${what}/${index}/${media.Part?.[0]?.size ?? ''}/${file}`;
     const [mkv, mp4] = [media.container === 'mkv', ['mp4', 'mov'].includes(String(media.container))];
     const own = plex.file(media.Part?.[0] ?? {});
     const find = async () => {
@@ -122,6 +123,13 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
 
   /** @param {string} id */
   const upscaledId = (id) => `${server}/${id}`;
+
+  /** Which of the asks to upscale a video is the last one: it takes a while, and may be taken back meanwhile. @type {Map<string, number>} */
+  const upscaleAsks = new Map();
+  /** @param {string} id @returns {number} */
+  const newAsk = (id) => (upscaleAsks.set(id, (upscaleAsks.get(id) ?? 0) + 1), upscaleAsks.get(id) ?? 0);
+  /** @param {string} id */
+  const stopUpscale = (id) => (newAsk(id), upscale.stop(upscaledId(id)));
 
   /** What upscaling needs to know of an anime video. @param {string} id */
   async function enlarged(id) {
@@ -184,12 +192,17 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
      */
     async setUpscale(id, { on, atMs, lengthMs }) {
       if (on !== true) {
-        upscale.stop(upscaledId(id));
+        stopUpscale(id);
         return upscale.set(false).then(() => ({}));
       }
+      const ask = newAsk(id);
       if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
       const { video, tall } = await enlarged(id);
       await upscale.prepare(video, Number(atMs) || 0);
+      if (ask !== upscaleAsks.get(id)) {
+        upscale.stop(upscaledId(id));
+        throw problem('Upscaling was turned off.', 409);
+      }
       await upscale.set(true);
       return { path: `${streamAt}/${id}/upscaled.m3u8`, ...SIZE, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
     },
@@ -233,7 +246,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     /** Something about it was chosen anew: what the PC makes of it for the TV begins again. @param {string} id */
     begunAgain(id) {
       converted.stop(id);
-      upscale.stop(upscaledId(id));
+      stopUpscale(id);
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
@@ -292,20 +305,28 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
 
     /** The TV says where it is, so Plex can go on from there on any device. @param {string} id @param {{ state?: unknown, timeMs?: unknown, lengthMs?: unknown }} told */
     async progress(id, told) {
+      if (told.state === 'left' || told.state === 'stopped') {
+        converted.stop(id);
+        stopUpscale(id);
+      }
+      // Left before its picture came: its place stays where it was.
+      if (told.state === 'left') return;
       const [item, all] = [await listed(id), await full(id)];
       const state = ['playing', 'paused', 'stopped'].includes(String(told.state)) ? String(told.state) : 'playing';
       // Plex knows no length for a file it hasn't looked into: the TV's player does.
       const duration = Number(item.duration) || Math.max(0, Math.round(Number(told.lengthMs) || 0));
       const time = Math.max(0, Math.round(Number(told.timeMs) || 0));
-      if (state === 'stopped') {
-        converted.stop(id);
-        upscale.stop(upscaledId(id));
-      }
+      const done = duration > 0 && time >= doneAt({ ...all, duration });
+      // It counts as watched already: a place in its credits would bring it back to Continue watching.
+      if (done && finished.has(id)) return;
       await plex.send('GET', '/:/timeline', { ratingKey: id, key: `/library/metadata/${id}`, identifier: LIBRARY, state, time, duration });
-      if (duration > 0 && time >= doneAt({ ...all, duration })) {
-        if (finished.has(id)) return;
+      if (done) {
         finished.add(id);
-        return setWatched(id, true);
+        return setWatched(id, true).catch((e) => {
+          // Tried again with the next word from the TV.
+          finished.delete(id);
+          throw e;
+        });
       }
       finished.delete(id);
       item.viewOffset = time;

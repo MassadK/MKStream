@@ -1,6 +1,7 @@
 #include "features/show.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "app/request.h"
@@ -164,6 +165,7 @@ void ShowScreen::draw_top(ui::Ctx& c) {
     return;
   }
   if (!loaded_) return;
+  const auto was = button_ < buttons_.size() ? std::optional(buttons_[button_].id) : std::nullopt;
   buttons_.clear();
   float x = kX;
   const auto add = [&](Btn id, const char* icon, const std::string& label) {
@@ -186,7 +188,9 @@ void ShowScreen::draw_top(ui::Ctx& c) {
   if (!page_.languages.all.empty()) add(Btn::Language, "voice", page_.languages.now);
   if (!page_.trailer.empty()) add(Btn::Trailer, "", "Trailer");
   add(Btn::Info, "info", "");
-  button_ = std::min(button_, buttons_.size() - 1);
+  // Others may have come or gone since: on the same one still, else on the first.
+  const auto same = std::ranges::find_if(buttons_, [&](const auto& b) { return was == b.id; });
+  button_ = same == buttons_.end() ? 0 : static_cast<size_t>(same - buttons_.begin());
   if (part_ == kButtons) c.text.draw(c.r, {Font::Regular, 24, kSoft, 66}, x + 6, kButtonsY - up, hint(buttons_[button_].id), kRight - x - 6);
 
   const gfx::TextStyle quiet{Font::Regular, 24, kMuted, 36}, clear{Font::Regular, 24, kWhite, 36};

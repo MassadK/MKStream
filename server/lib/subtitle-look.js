@@ -25,6 +25,6 @@ export function createSubtitleLook(file) {
   return {
     read: async () => checked(await store.read()),
     /** @param {Record<string, unknown>} said */
-    change: async (said) => checked(await store.change(checked({ ...(await store.read()), ...said }))),
+    change: async (said) => checked(await store.change((now) => checked({ ...now, ...said }))),
   };
 }

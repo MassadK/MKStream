@@ -8,6 +8,8 @@
 #include <mutex>
 #include <string>
 
+#include "data/standstill.h"
+
 namespace platform {
 
 class Video {
@@ -55,6 +57,9 @@ class Video {
   bool active() const { return active_ && !failed_; }
   // The picture has moved at least once (the position went past where it started): the stream really plays.
   bool shown() const { return shown_; }
+  // For how long the picture has stood still although it should play, and where that is.
+  uint64_t still_ms() const;
+  int64_t still_at_ms() const;
   int64_t position_ms() const { return position_ms_; }
   // The clip's length as the TV's player reports it (0 until it does; for a trailer the PC doesn't measure).
   int64_t duration_ms() const { return duration_ms_; }
@@ -78,7 +83,14 @@ class Video {
   mutable std::mutex mu_;
   std::string media_id_, window_id_, state_ = "Loading…";
   std::atomic<bool> playing_{false}, ended_{false}, failed_{false}, buffering_{false}, active_{false}, shown_{false};
-  std::atomic<int64_t> position_ms_{0}, pending_seek_{0}, started_at_{0}, duration_ms_{0};
+  // pending_seek_: where to go once the TV's player has the video, -1 for nowhere.
+  std::atomic<int64_t> position_ms_{0}, pending_seek_{-1}, started_at_{0}, duration_ms_{0};
+  std::atomic<bool> loaded_{false};
+  data::Standstill still_;  // under mu_
+  uint64_t time_told_at_ = 0;
+  // Seeks LG's player hasn't answered, and when the last was asked: until then it still tells the place it left.
+  std::atomic<int> seeks_out_{0};
+  std::atomic<uint64_t> seek_asked_at_{0};
   // A computer has no TV player: the desktop build pretends to play (no picture) so the controls can be tried.
   bool fake_ = false;
   std::atomic<float> rate_{1};

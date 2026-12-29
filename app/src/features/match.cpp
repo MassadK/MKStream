@@ -50,7 +50,7 @@ void MatchPanel::apply() {
   app::Ask ask{api() + "/match", "{\"guid\":" + json::quote(m.guid) + ",\"name\":" + json::quote(m.name) + "}", true, 60'000};
   app::request<Done>(svc_, alive_, std::move(ask), read_done, [this, title = with_year(m)](Done d, const std::string& problem) {
     if (!problem.empty()) {
-      problem_ = problem;
+      note_ = "Plex didn't change it. " + problem;
       step_ = Step::List;
       return;
     }
@@ -62,6 +62,7 @@ void MatchPanel::apply() {
 
 app::Outcome MatchPanel::poll() {
   app::Outcome out;
+  out.note = std::exchange(note_, "");
   if (!ended_) return out;
   out.note = *ended_;
   out.close = true;

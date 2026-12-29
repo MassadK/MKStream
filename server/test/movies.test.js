@@ -50,6 +50,7 @@ test('signing in with a code, then nothing is shown until libraries are chosen',
   assert.deepEqual(await get('/api/status'), { signedIn: false, chosen: false });
   assert.equal((await fetch(`${base}/api/movies`)).status, 200);
   assert.equal((await fetch(`${base}/api/libraries`)).status, 409);
+  assert.deepEqual(await get('/api/plex/sign-in'), { done: false, expired: true }, 'no code to wait for, as after a restart: a new one is needed');
   assert.deepEqual(await (await post('/api/plex/sign-in', {})).json(), { code: 'AB12' });
   assert.deepEqual(await get('/api/plex/sign-in'), { done: false, expired: false });
   assert.deepEqual(await get('/api/plex/sign-in'), { done: true, expired: false });
@@ -167,6 +168,7 @@ test("the place in a movie goes to Plex, and near the end it counts as watched, 
   await tell(length * 0.95);
   await tell(length * 0.96);
   assert.equal(asked.filter((a) => a.includes('/:/scrobble')).length, 1);
+  assert.match(asked.at(-1) ?? '', /scrobble/, 'no place in the credits is told after it: that would bring the movie back');
   const card = (await get('/api/movies')).items.find((/** @type {any} */ i) => i.id === '103');
   assert.deepEqual([card.watched, card.progress], [true, 0]);
   await post('/api/movies/103/watched', { watched: false });

@@ -29,6 +29,7 @@ class LibraryScreen : public app::Screen {
   app::Outcome open_filter(size_t chip);
   app::Outcome open_selected();
   void load();
+  void ask_filters();
   void select(size_t i);
   ui::Rect cell(size_t i) const;
 
@@ -38,7 +39,7 @@ class LibraryScreen : public app::Screen {
   data::MovieFilters filters_;
   data::MovieList list_;
   std::string problem_;
-  bool loaded_ = false, loading_ = false;
+  bool loaded_ = false, loading_ = false, asking_filters_ = false;
 
   bool on_chips_ = false;
   size_t chip_ = 0;

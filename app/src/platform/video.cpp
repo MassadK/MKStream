@@ -33,6 +33,10 @@ uint64_t ticks_ms() {
 constexpr int64_t kSoundNotSupported = 200;
 // Unless nothing plays this long after it.
 constexpr uint64_t kDoubtMs = 20'000;
+// The answer to a seek is waited for no longer than this: LG's player may answer two at once.
+constexpr uint64_t kSeekWaitMs = 5000;
+// The log gets the player's own time this often.
+constexpr uint64_t kTellTimeMs = 10'000;
 // Whether a video that should begin at `start` does: it may begin a little before, where a whole picture is.
 bool near_start(double at, int64_t start) {
   const double s = static_cast<double>(start);
@@ -134,6 +138,10 @@ void Video::on_message(const char* kind, const std::string& text) {
     const double v = t["currentTime"].valid() ? t["currentTime"].num(-1) : t.num(-1);
     if (time_events_++ < 3) logx::info("video time: " + text.substr(0, 160));
     if (v < 0) return;
+    if (playing_ && ticks_ms() - time_told_at_ > kTellTimeMs) {
+      time_told_at_ = ticks_ms();
+      logx::info("video time: " + std::to_string(static_cast<int64_t>(v)) + ", the app's clock " + std::to_string(position_ms_.load()));
+    }
     // The player said it had found the start, but it is elsewhere: sought once more. Its unit may not be known yet.
     if (playing_ && start_unproven_.exchange(false) && !near_start(v, started_at_) && !near_start(v * 1000, started_at_)) {
       logx::info("video: not at its start, sought again");
@@ -159,17 +167,23 @@ void Video::on_message(const char* kind, const std::string& text) {
     }
     if (time_scale_ == 0) return;
     picture_known_ = true;
+    if (seeks_out_ > 0 && now - seek_asked_at_ < kSeekWaitMs) return;
     clock_at(static_cast<int64_t>(v * time_scale_));
     return;
   }
   // What the file holds and how the picture is shown are told whole: which soundtracks the TV found, and which HDR.
   logx::info("video event: " + text.substr(0, r["sourceInfo"].valid() || r["videoInfo"].valid() ? 3000 : 300));
-  int64_t seek_to = 0;
+  int64_t seek_to = -1;
   bool mute_again = false;
   {
     std::lock_guard lock(mu_);
+    if (r["bufferRange"].valid()) still_.begins(r["bufferRange"]["beginTime"].integer(), ticks_ms());
+    for (const char* what : {"playing", "paused", "seekDone", "bufferingStart", "bufferingEnd", "loadCompleted"})
+      if (r[what].valid()) still_.stirred(ticks_ms());
     if (r["playing"].valid()) {
       playing_ = true;
+      // It has the video, whether it said so or not: the start is sought below.
+      if (!loaded_.exchange(true)) pending_seek_ = -1;
       doubt_at_ = 0;
       state_ = "Playing";
       if (!buffering_) clock_run(true);
@@ -178,7 +192,7 @@ void Video::on_message(const char* kind, const std::string& text) {
       if (!reseeked_) {
         reseeked_ = true;
         if (sought_) start_unproven_ = true;
-        else seek_to = started_at_.load();
+        else if (started_at_ > 0) seek_to = started_at_.load();
         if (muted_) mute_again = true;
       }
     } else if (r["paused"].valid()) {
@@ -198,9 +212,11 @@ void Video::on_message(const char* kind, const std::string& text) {
     } else if (r["loadCompleted"].valid()) {
       state_ = "Starting…";
       // Where to begin: sought once the player has the video (asked earlier, LG's player ignores it).
-      seek_to = pending_seek_.exchange(0);
+      loaded_ = true;
+      seek_to = pending_seek_.exchange(-1);
     } else if (r["seekDone"].valid()) {
-      if (!playing_ && pending_seek_ == 0) sought_ = true;
+      if (seeks_out_ > 0) --seeks_out_;
+      if (!playing_ && pending_seek_ < 0) sought_ = true;
     } else if (r["bufferingStart"].valid()) {
       buffering_ = true;
       clock_run(false);
@@ -225,13 +241,14 @@ void Video::on_message(const char* kind, const std::string& text) {
       }
     }
   }
-  if (seek_to > 0) seek(seek_to);
+  if (seek_to >= 0) seek(seek_to);
   if (mute_again) set_muted(true);
 }
 
 bool Video::start(const std::string& url, int width, int height, int64_t start_ms, bool after_unload) {
   ++gen_;
-  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = false;
+  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = loaded_ = false;
+  seeks_out_ = 0;
   time_scale_ = 0;
   duration_ms_ = 0;
   time_events_ = 0;
@@ -241,11 +258,12 @@ bool Video::start(const std::string& url, int width, int height, int64_t start_m
   active_ = true;
   position_ms_ = start_ms;
   started_at_ = start_ms;
-  pending_seek_ = start_ms;
+  pending_seek_ = start_ms > 0 ? start_ms : -1;
   rate_ = 1;
   {
     std::lock_guard lock(mu_);
     state_ = "Loading…";
+    still_.clear();
   }
   deferred_ = false;
 #ifdef MKS_WEBOS
@@ -327,7 +345,8 @@ bool Video::load(const std::string& url, int width, int height, int64_t start_ms
   }
   fake_ = true;
   playing_ = true;
-  pending_seek_ = 0;
+  pending_seek_ = -1;
+  loaded_ = true;
   fake_tick_ = ticks_ms();
   state_ = "Playing";
   return true;
@@ -389,8 +408,19 @@ void Video::pause() {
 void Video::seek(int64_t ms) {
   start_unproven_ = false;  // moved since
   ended_ = false;
-  clock_at(ms < 0 ? 0 : ms);
-  call("seek", ",\"position\":" + std::to_string(ms < 0 ? 0 : ms));
+  ms = std::max<int64_t>(0, ms);
+  clock_at(ms);
+  // Its picture hasn't come yet: this is where it begins now.
+  if (!shown_) started_at_ = ms;
+  if (!loaded_) {
+    // LG's player ignores a seek while it loads.
+    pending_seek_ = ms;
+    later_.start_ms = ms;
+    return;
+  }
+  ++seeks_out_;
+  seek_asked_at_ = ticks_ms();
+  call("seek", ",\"position\":" + std::to_string(ms));
 }
 void Video::set_rate(float rate) {
   if (clock_since_ != 0) clock_run(true);
@@ -425,13 +455,24 @@ void Video::stop() {
   muted_ = false;
   // The stopped video's error or end doesn't carry over to the next one (TV check: a dead file's error was counted
   // against every way tried after it, while Plex's stream was being asked for).
-  active_ = playing_ = buffering_ = failed_ = ended_ = shown_ = false;
+  active_ = playing_ = buffering_ = failed_ = ended_ = shown_ = loaded_ = false;
   clock_since_ = 0;
   doubt_at_ = 0;
   fake_ = false;
   std::lock_guard lock(mu_);
   media_id_.clear();
   state_ = "Stopped";
+}
+
+uint64_t Video::still_ms() const {
+  if (!playing_ || buffering_ || ended_ || failed_) return 0;
+  std::lock_guard lock(mu_);
+  return still_.lasts(ticks_ms());
+}
+
+int64_t Video::still_at_ms() const {
+  std::lock_guard lock(mu_);
+  return still_.at_ms();
 }
 
 void Video::clock_run(bool on) {

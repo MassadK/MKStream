@@ -36,7 +36,7 @@ export function createRatings({ plex, file, now = Date.now }) {
         for (const i of full?.Metadata ?? []) found[i.ratingKey] = [String(i.guid), imdbScore(i), now()];
       }
     }));
-    await store.change({ byId: { ...(await store.read()).byId, ...found } });
+    await store.change((now) => ({ byId: { ...now.byId, ...found } }));
   }
 
   return {
