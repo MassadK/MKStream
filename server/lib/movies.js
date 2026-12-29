@@ -1,7 +1,8 @@
 // The Movies section: its rows, and the full list with sorting and filters.
 import { ANIME } from './anime.js';
 import { DAY_S, FILM, ORDER, ROW_MAX, chosenIn, createShelf, filtersOf, fitting, genreRows, pictureLink, short, tagNames, watched } from './shelf.js';
-import { bestMedia, lengthText, resolutionText } from './words.js';
+import { lengthText, resolutionText } from './words.js';
+import { bestMedia } from './versions.js';
 
 /** @typedef {import('./shelf.js').Title} Movie */
 /** @typedef {ReturnType<typeof createMovies>} Movies */
