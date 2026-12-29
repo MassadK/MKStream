@@ -26,14 +26,15 @@ export function createStreams({ plex }) {
   /** @type {{ id: string, of: string, at: number, used: number, list: Promise<string>, timer: NodeJS.Timeout } | null} */
   let now = null;
 
-  /** @param {string} [video] only when it is this one's */
+  /** @param {string} [video] only when it is this one's @returns {boolean} whether something ran */
   function stop(video) {
-    if (!now || (video && !now.of.startsWith(`${video}/`))) return;
+    if (!now || (video && !now.of.startsWith(`${video}/`))) return false;
     const { id, timer } = now;
     now = null;
     clearInterval(timer);
     // Plex may have ended it by itself.
     void plex.send('GET', `${AT}/stop`, { session: id }).catch(() => {});
+    return true;
   }
 
   /** @param {string} session @param {Video} video */

@@ -69,7 +69,7 @@ function createLine({ server, identity, fetchPlex }) {
       throw problem(`${server.name} no longer accepts the sign-in. Sign in again.`, 409);
     }
     if (res.status === 404) throw problem('Plex has no such title.', 404);
-    if (!res.ok) throw problem(`Plex answered ${res.status}.`, 502);
+    if (!res.ok) throw Object.assign(problem(`Plex answered ${res.status}.`, 502), { answered: res.status });
     return res;
   }
 
