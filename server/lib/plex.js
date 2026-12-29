@@ -150,6 +150,9 @@ function createLine({ server, identity, fetchPlex }) {
     /** Which machine it is, as the player's small print names it. */
     machine: server.machine ?? server.name,
 
+    /** Whether every file it lists is on this PC. */
+    ownFiles: server.ownFiles === true,
+
     /** Whether it is reached over the internet. */
     far: async () => (await server.where()).far === true,
 

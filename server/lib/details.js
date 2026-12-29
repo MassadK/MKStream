@@ -1,4 +1,5 @@
 // Everything Plex knows about one title, kept for a moment, and its people and extras as a page shows them.
+import { markMissing } from './damage.js';
 import { lengthText } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
@@ -55,6 +56,7 @@ export function createDetails({ plex, gone }) {
       if (have && !again && Date.now() - have.at < KEEP_MS) return have.item;
       const item = (await plex.get(`/library/metadata/${id}`, { includeExtras: 1, includeMarkers: 1 })).Metadata?.[0];
       if (!item) throw problem(gone, 404);
+      await markMissing(plex, item, again ? undefined : have?.item);
       kept.delete(id);
       kept.set(id, { at: Date.now(), item });
       if (kept.size > KEEP) kept.delete(/** @type {string} */ (kept.keys().next().value));

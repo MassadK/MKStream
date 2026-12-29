@@ -36,6 +36,7 @@ const heard = (media) => hasAll(spoken(media, true), spoken(media, false));
 /** Whether nothing is lost by playing one file in place of another. @param {Json} other @param {Json} usual */
 const asGood = (other, usual) =>
   streams(other, 1).length > 0 &&
+  (!other.missing || usual.missing) &&
   resolutionRank(other) === resolutionRank(usual) &&
   hdrText(streams(other, 1)[0]) === hdrText(streams(usual, 1)[0]) &&
   Math.abs(lengthOf(other) - lengthOf(usual)) <= SAME_CUT_MS &&
@@ -44,13 +45,14 @@ const asGood = (other, usual) =>
   hasAll(spoken(other, false), spoken(usual, false)) &&
   hasAll(written(other), written(usual));
 
-const sharpestFirst = (/** @type {Json} */ item) => /** @type {Json[]} */ ([...(item.Media ?? [])]).sort((a, b) => resolutionRank(b) - resolutionRank(a));
+/** One that isn't whole yet only when there is no other. */
+const sharpestFirst = (/** @type {Json} */ item) => /** @type {Json[]} */ ([...(item.Media ?? [])]).sort((a, b) => Number(a.missing ?? false) - Number(b.missing ?? false) || resolutionRank(b) - resolutionRank(a));
 
 /** Whether another file plays than the first of the sharpest. @param {Json} item */
 export const easierChosen = (item) => bestMedia(item) !== sharpestFirst(item)[0];
 
 /**
- * The best of a title's files: the sharpest. Of two as good, the one the TV plays as it is, first by its picture, then by its sound.
+ * The best of a title's files: the sharpest that is whole. Of two as good, the one the TV plays as it is, first by its picture, then by its sound.
  * @param {Json} item @returns {Json | undefined}
  */
 export function bestMedia(item) {
