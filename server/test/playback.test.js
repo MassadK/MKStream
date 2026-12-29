@@ -174,7 +174,8 @@ test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex c
   const dubs = [{ index: 1, codec: 'eac3', languageCode: 'ces', selected: true }, { index: 11, codec: 'eac3', languageCode: 'jpn', default: true }];
   assert.equal(pickSound(dubs, false).sound, dubs[0]);
   assert.equal(pickSound(dubs, false, animeVoices(dubs)).sound, dubs[1]);
-  assert.equal(animeVoices([{ languageCode: 'jpn', selected: true }, { languageCode: 'eng', default: true }]), '', 'Japanese selected in Plex stays');
+  assert.equal(animeVoices([{ languageCode: 'eng', default: true, selected: true }, { languageCode: 'jpn' }]), 'Japanese');
+  assert.equal(animeVoices([{ languageCode: 'eng', default: true }, { languageCode: 'jpn', title: 'Commentary' }]), '');
   assert.equal(soundChoice(dubs, dubs[1], ''), "sound: 11 Japanese of 2. Chosen in MKStream: none. Selected in Plex: 1 Czech. The file's default: 11 Japanese");
 });
 
