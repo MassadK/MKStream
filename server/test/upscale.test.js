@@ -314,7 +314,7 @@ test('a picture the TV has no player for is converted here at its own size, besi
   const play = await get(`/api/episodes/${last}/play`);
   assert.equal(play.prepare, `/api/episodes/${last}/converted`);
   assert.equal(play.path, `/stream/episode/${last}.m3u8`, 'Plex does it when this PC fails');
-  assert.ok(play.stats.some((/** @type {string[]} */ [, v]) => v === 'Converted, H.264 10 bit to 8 bit, the same size'));
+  assert.ok(play.stats.some((/** @type {string[]} */ [, v]) => v === 'Converted, H.264 10 bit to HEVC 8 bit, the same size'));
   const made = await (await post(play.prepare, { atMs: 30_000 })).json();
   assert.deepEqual(made, { path: `/stream/episode/${last}/plain-14.m3u8`, fromMs: 28_028, begin: 'list', width: 1280, height: 720, note: '' });
   const main = await (await fetch(base + made.path)).text();

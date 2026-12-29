@@ -10,13 +10,13 @@ const AT = '/video/:/transcode/universal';
 const PLAYER = { 'X-Plex-Platform': 'Chrome', 'X-Plex-Product': 'Plex Web', 'X-Plex-Client-Profile-Name': 'generic' };
 /**
  * What it can play. Without "replace" Plex keeps a target of its own of the same kind, and ours counts for nothing.
- * @param {boolean} replace @param {number} [channels] never more than the track has: Plex could make 5.1 of stereo @param {string} [more]
+ * @param {boolean} replace @param {number} [channels] the track's: Plex's encoder for Dolby Digital Plus makes 5.1 of stereo, with four silent channels, so stereo becomes Dolby Digital @param {string} [more]
  */
 const able = (replace, channels = 6, more = '') =>
-  `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=eac3,ac3${replace ? '&replace=true' : ''})` +
-  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=${channels}&replace=true)` +
+  `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=${channels > 2 ? 'eac3,' : ''}ac3${replace ? '&replace=true' : ''})` +
+  `+add-limitation(scope=videoAudioCodec&scopeName=${channels > 2 ? 'eac3' : 'ac3'}&type=upperBound&name=audio.channels&value=${channels}&replace=true)` +
   // The TV plays HEVC in 10 bit, which Plex would turn into H.264 otherwise, but not H.264 in 10 bit, which Plex may pass on.
-  `${replace ? '+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=8&replace=true)' : ''}${more}`;
+  `${replace ? '+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=8&replace=true)+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.level&value=52&replace=true)' : ''}${more}`;
 const usual = (/** @type {Video} */ { sound }) => able(true, Math.min(6, Math.max(2, Number(sound.channels) || 6)));
 /** Other ways to say it, only to see what Plex makes of them. @type {Record<string, string>} */
 const ALSO = {

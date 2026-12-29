@@ -11,10 +11,13 @@ const AS_GOOD = 0.8;
 /** These need about half the data for the same picture. */
 const COMPACT = new Set(['hevc', 'av1', 'vp9']);
 
-/** The TV has no H.264 in 10 bit. @param {Json | undefined} media */
+/** H.264's level: the TV plays 5.1 and refuses 6.0, whatever the picture's size. */
+const HIGHEST = 52;
+
+/** Whether the TV can't play the picture: H.264 in 10 bit, or of a level above its own. @param {Json | undefined} media */
 export function needsPc(media) {
   const picture = media && streams(media, 1)[0];
-  return picture?.codec === 'h264' && (Number(picture.bitDepth ?? 8) > 8 || /high 10|hi10/i.test(String(picture.profile ?? '')));
+  return picture?.codec === 'h264' && (Number(picture.bitDepth ?? 8) > 8 || Number(picture.level ?? 0) > HIGHEST || /high 10|hi10/i.test(String(picture.profile ?? '')));
 }
 
 const spoken = (/** @type {Json} */ media, /** @type {boolean} */ playable) => new Set(streams(media, 2).filter((s) => !(playable && silent(s))).map(languageOf));
