@@ -42,6 +42,11 @@ test('a whole file goes before a sharper one still being downloaded, and that st
   await rm(dir, { recursive: true });
 });
 
+test('a file Plex can read, though not whole, goes before one it knows nothing of', () => {
+  const known = { id: 1, videoResolution: '720', missing: true, Part: [{ Stream: [{ streamType: 1, codec: 'h264' }] }] };
+  assert.equal(bestMedia({ Media: [{ id: 2, videoResolution: '1080', missing: false, Part: [{}] }, known] })?.id, 1);
+});
+
 test('H.264 above the level the TV takes is converted, like 10 bit', () => {
   const file = (/** @type {Record<string, any>} */ picture) => ({ Part: [{ Stream: [{ streamType: 1, codec: 'h264', bitDepth: 8, ...picture }] }] });
   assert.deepEqual([{ level: 51 }, { level: 60 }, { bitDepth: 10 }, { codec: 'av1', level: 60 }].map((p) => needsPc(file(p))), [false, true, true, false]);

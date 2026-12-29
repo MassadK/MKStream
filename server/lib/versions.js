@@ -1,4 +1,5 @@
 // Which of a title's files to play, when it has several.
+import { unknown } from './damage.js';
 import { silent } from './sound.js';
 import { hdrText, languageOf, resolutionRank, streams } from './words.js';
 
@@ -45,8 +46,8 @@ const asGood = (other, usual) =>
   hasAll(spoken(other, false), spoken(usual, false)) &&
   hasAll(written(other), written(usual));
 
-/** One that isn't whole yet only when there is no other. */
-const sharpestFirst = (/** @type {Json} */ item) => /** @type {Json[]} */ ([...(item.Media ?? [])]).sort((a, b) => Number(a.missing ?? false) - Number(b.missing ?? false) || resolutionRank(b) - resolutionRank(a));
+/** One Plex can't make anything of, then one that isn't whole yet, only when there is no other. */
+const sharpestFirst = (/** @type {Json} */ item) => /** @type {Json[]} */ ([...(item.Media ?? [])]).sort((a, b) => Number(unknown(a)) - Number(unknown(b)) || Number(a.missing ?? false) - Number(b.missing ?? false) || resolutionRank(b) - resolutionRank(a));
 
 /** Whether another file plays than the first of the sharpest. @param {Json} item */
 export const easierChosen = (item) => bestMedia(item) !== sharpestFirst(item)[0];
