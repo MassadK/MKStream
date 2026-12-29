@@ -14,7 +14,10 @@ constexpr float kFrameMs = 100;     // no frame counts for more: another screen 
 Upscaled read_upscaled(std::string_view text) {
   const auto doc = json::Doc::parse(text);
   const auto r = doc.root();
-  return {r["path"].str(), r["note"].str(), static_cast<int>(r["width"].integer()), static_cast<int>(r["height"].integer())};
+  using Begin = Upscaled::Begin;
+  const std::string begin = r["begin"].str();
+  return {.path = r["path"].str(), .note = r["note"].str(), .width = static_cast<int>(r["width"].integer()), .height = static_cast<int>(r["height"].integer()), .from_ms = r["fromMs"].integer(),
+          .begin = begin == "list" ? Begin::List : begin == "place" ? Begin::Place : begin == "seek" ? Begin::Seek : Begin::Both};
 }
 
 UpscaleWatch::Verdict UpscaleWatch::look(float now, bool waiting, bool paused) {

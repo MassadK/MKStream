@@ -28,6 +28,7 @@ constexpr int kSearchMs = 45'000;      // a site on the internet answers, then P
 constexpr uint64_t kStillMs = 6000;    // LG's player sometimes stands still in the upscaled video: brought back after this long (well, it never stood for 4 s)
 constexpr uint64_t kStillSeekingMs = 15'000;  // while it looks for another place: the PC has to make that first
 constexpr int kStills = 2;             // as many times, then the video goes on without
+constexpr int64_t kMovedMs = 40'000;    // the video is this far past the place the PC was asked for: it was moved, not only played on
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
@@ -98,6 +99,7 @@ std::string PlayerScreen::label(Btn b) const {
 void PlayerScreen::begin(int64_t at_ms) {
   up_ = Up::Off;
   up_held_ = up_paused_ = false;
+  up_stills_ = 0;
   ++up_ask_;
   // The PC cuts the whole video into pieces, so it needs its length: one it doesn't know is told by the TV's player first.
   if (!item_.upscale_on || length_ms() <= 0) return start(at_ms);
@@ -205,7 +207,7 @@ void PlayerScreen::skip(int64_t by_ms) {
   const int64_t length = length_ms();
   if (length <= 0) return;
   const int64_t to = std::clamp<int64_t>(shown_ms() + by_ms, 0, std::max<int64_t>(0, length - 2000));
-  if (up_ != Up::On && !item_.path.ends_with(".m3u8")) return seek_to(to);
+  if (up_ != Up::On && !up_held_ && !item_.path.ends_with(".m3u8")) return seek_to(to);
   // The PC starts over at each new place, so several presses count as one jump.
   pending_ = to;
   pending_at_ = last_ms_;
@@ -213,6 +215,7 @@ void PlayerScreen::skip(int64_t by_ms) {
 
 void PlayerScreen::seek_to(int64_t ms) {
   pending_ = -1;
+  if (own_list()) return move_upscaled(ms);
   svc_.video.seek(ms);
   up_watch_.moved(last_ms_);
 }
@@ -231,10 +234,14 @@ void PlayerScreen::ask_upscaled() {
 void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   auto& v = svc_.video;
   const int64_t at = v.position_ms();
-  up_paused_ = !up_held_ && !v.playing();
+  if (!up_held_) {
+    up_paused_ = !v.playing();
+    up_stills_ = 0;
+    // Moved while the PC prepared another place.
+    if (up.begin == data::Upscaled::Begin::List && (at < up.from_ms || at - up.from_ms > kMovedMs)) return move_upscaled(at);
+  }
   up_held_ = false;
   up_ = Up::On;
-  up_stills_ = 0;
   item_.upscale_on = true;
   note_ = up.note;
   up_watch_.moved(last_ms_);
@@ -243,15 +250,28 @@ void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   load_upscaled(at);
 }
 
-void PlayerScreen::load_upscaled(int64_t at_ms) {
-  svc_.video.stop();
-  svc_.video.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up_now_.path, up_now_.width, up_now_.height, at_ms, true);
+void PlayerScreen::move_upscaled(int64_t to_ms) {
+  auto& v = svc_.video;
+  up_paused_ = up_paused_ || (v.shown() && !v.playing() && !v.failed());
+  v.hold(to_ms);
+  up_held_ = true;
+  ask_upscaled();
 }
 
-void PlayerScreen::leave_upscaled(const std::string& why) {
+void PlayerScreen::load_upscaled(int64_t at_ms) {
+  using Begin = data::Upscaled::Begin;
+  using How = platform::Video::How;
+  const Begin begin = up_now_.begin;
+  if (begin == Begin::List) at_ms = up_now_.from_ms;
+  svc_.video.stop();
+  svc_.video.start("http://" + svc_.server.host + ":" + std::to_string(svc_.server.port) + up_now_.path, up_now_.width, up_now_.height, at_ms, true,
+                   begin == Begin::Place ? How::Place : begin == Begin::Seek ? How::Seek : How::Both, up_now_.from_ms);
+}
+
+void PlayerScreen::leave_upscaled(const std::string& why, int64_t still_ms) {
   auto& v = svc_.video;
   const bool plays_as_it_is = up_ == Up::Asked && !up_held_;
-  const int64_t at = v.position_ms();
+  const int64_t at = std::max<int64_t>(0, v.position_ms() - still_ms);
   const bool paused = up_ == Up::On && v.shown() && !v.playing() && !v.failed();
   logx::info("upscale: off. " + why);
   up_ = Up::Off;
@@ -279,12 +299,13 @@ void PlayerScreen::follow_upscale(float now) {
   if (v.failed() && !v.shown()) return leave_upscaled("The TV couldn't play the PC's picture.");
   if (v.failed() || v.ended()) return;
   if (const uint64_t still = v.still_ms(); v.shown() && still > (v.seeking() ? kStillSeekingMs : kStillMs) && length_ms() - v.position_ms() > 5000) {
-    if (++up_stills_ > kStills) return leave_upscaled("The picture kept standing still.");
+    if (++up_stills_ > kStills) return leave_upscaled("The picture kept standing still.", static_cast<int64_t>(still));
     logx::info("upscale: the picture stands still, loaded again");
     // The clock went on without it. A seek isn't answered any more, so it is loaded anew.
     pending_ = -1;
     up_watch_.moved(now);
-    return load_upscaled(std::max<int64_t>(0, v.position_ms() - static_cast<int64_t>(still)));
+    const int64_t at = std::max<int64_t>(0, v.position_ms() - static_cast<int64_t>(still));
+    return own_list() ? move_upscaled(at) : load_upscaled(at);
   }
   using Verdict = data::UpscaleWatch::Verdict;
   switch (up_watch_.look(now, !v.shown() || v.buffering(), v.shown() && !v.playing())) {

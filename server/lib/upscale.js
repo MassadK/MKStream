@@ -1,7 +1,7 @@
 // Anime enlarged to 4K. The TV's player shows video on a layer apps can't touch, so this PC does it: ffmpeg reads the
 // file, Anime4K runs on the graphics card (libplacebo), the card's own encoder writes 4K HEVC, and the TV plays that.
 //
-// The TV is given the list of the whole video at once, in pieces of about two seconds, though none is made yet. The one
+// The TV is given the list of the whole video, or of all from where it begins, at once, in pieces of about two seconds, though none is made yet. The one
 // it asks for is made then, and those after it: so moving through the video works as with any other, on the video's own
 // clock. Pieces are kept in memory, a few ahead; ffmpeg waits when there are enough. One video at a time.
 import { spawn as spawnProgram } from 'node:child_process';
@@ -15,11 +15,18 @@ import { createCutter } from './ts-pieces.js';
 /** @typedef {ReturnType<typeof createUpscale>} Upscale */
 /** @typedef {import('node:child_process').ChildProcess} Program */
 /**
- * @typedef {{ id: string, file: string | import('./doorway.js').Relay, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null }} Video
+ * @typedef {{ id: string, file: string | import('./doorway.js').Relay, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null, from?: number }} Video
+ *   from: the piece the TV's list begins with, 0 when left out;
  *   id: no other video's, on any server; file: its path, or the way to read it from another server; picture and sound.index: the tracks' numbers in the file, -1 when Plex hasn't looked into it: the first one then
  */
 /** @typedef {{ frames: number, rate: [number, number], perPiece: number, count: number }} Plan rate: frames a second, as a fraction */
 
+/**
+ * How the TV gets to a place in the middle. "list": the list itself begins there, so for the TV it is a video from its beginning, and every
+ * move loads another list. LG's player freezes when it is sent to a place in the list of the whole video: "place" (told while loading),
+ * "seek" (sent there once it plays) and "both" are kept to compare, chosen by hand as "begin" in data/upscale.json.
+ */
+const BEGINS = ['list', 'place', 'seek', 'both'];
 export const SIZE = { width: 3840, height: 2160 };
 const SHADERS = fileURLToPath(new URL('../anime4k/', import.meta.url));
 /** In the order they run. */
@@ -77,10 +84,10 @@ const seconds = ({ rate }, frames) => (frames * rate[1]) / rate[0];
 /** Where a piece begins, for the log. @param {Plan} plan @param {number} n */
 const at = (plan, n) => seconds(plan, n * plan.perPiece).toFixed(3);
 
-/** The list of all the pieces, for the TV. @param {Plan} plan @param {string} folder */
-export function listOf(plan, folder) {
+/** The list of all the pieces, for the TV. @param {Plan} plan @param {string} folder @param {number} [from] the first one in it */
+export function listOf(plan, folder, from = 0) {
   const lines = ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${Math.ceil(seconds(plan, plan.perPiece))}`, '#EXT-X-MEDIA-SEQUENCE:0', '#EXT-X-PLAYLIST-TYPE:VOD'];
-  for (let n = 0; n < plan.count; n++) {
+  for (let n = from; n < plan.count; n++) {
     const frames = Math.min(plan.perPiece, plan.frames - n * plan.perPiece);
     lines.push(`#EXTINF:${seconds(plan, frames).toFixed(6)},`, `${folder}/${n}.ts`);
   }
@@ -134,7 +141,7 @@ export function makeArgs(video, input, plan, first, encoder, settings) {
     '-frames:v', String(plan.frames - skipped), '-t', (seconds(plan, plan.frames - skipped) + 0.001).toFixed(6),
     '-c:v', encoder, ...settings, '-g', String(plan.perPiece), '-bsf:v', LABELS,
     ...(!sound ? [] : kept ? ['-c:a', 'copy'] : ['-c:a', 'eac3', '-b:a', sound.channels > 2 ? '640k' : '256k', ...(sound.channels > 6 ? ['-ac', '6'] : [])]),
-    '-output_ts_offset', at.toFixed(6),
+    '-output_ts_offset', (at - seconds(plan, (video.from ?? 0) * plan.perPiece)).toFixed(6),
     // Sound may begin a moment before the picture. From the start of the file that would push the whole run later than the others.
     '-avoid_negative_ts', 'disabled',
     '-mpegts_flags', '+pat_pmt_at_frames',
@@ -151,7 +158,7 @@ const lastWords = (text) => (text.split(/\r?\n|\r/).map((l) => l.trim()).filter(
  */
 export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, args, cwd) => spawnProgram(program, args, { cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) }) {
   const folder = join(dataDir, 'upscale');
-  const wanted = createStore(join(dataDir, 'upscale.json'), { on: false });
+  const wanted = createStore(join(dataDir, 'upscale.json'), { on: false, begin: 'list' });
   const doorway = createDoorway();
 
   /** @type {{ at: number, program: string, encoder: string, why: string } | undefined} */
@@ -193,7 +200,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
 
   /**
    * One run of ffmpeg, from one piece to the end of the video or to a jump.
-   * @typedef {{ id: string, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
+   * @typedef {{ id: string, from: number, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
    *   over: boolean, said: string, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
    */
   /** @type {Run | null} */
@@ -203,6 +210,11 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   /** The one being made. @type {{ id: string, child: Program } | null} */
   let opening = null;
   const openingKey = (/** @type {Video} */ v) => `${v.id}/${v.lengthMs}/${v.sound?.index}`;
+  /** Whether a run makes the pieces of this very list. @param {Run | null} run @param {Video} video @returns {run is Run} */
+  const serves = (run, video) => !!run && run.id === video.id && run.from === (video.from ?? 0);
+  /** What the TV was told last to play. A player that was sent elsewhere may still ask for a piece of the list it leaves: that starts nothing. @type {{ id: string, from: number } | null} */
+  let told = null;
+  const leftBehind = (/** @type {Video} */ video) => !!told && told.id === video.id && told.from !== (video.from ?? 0);
   /** The last start, so that two never run at once. */
   let turn = Promise.resolve();
 
@@ -266,7 +278,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
     const child = spawn(program, makeArgs(video, input, plan, first, encoder, encoders[encoder] ?? []), folder);
     /** @type {Run} */
-    const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
+    const run = { id: video.id, from: video.from ?? 0, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
     now = run;
     console.log(`upscale: made from piece ${first} on (${at(plan, first)} s)`);
     const cutter = createCutter((piece) => {
@@ -289,10 +301,11 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
 
   /** The run that makes this piece, a new one when none does. @param {Video} video @param {number} n @param {AbortSignal} left @param {boolean} starts the TV hasn't loaded it yet */
   async function runFor(video, n, left, starts) {
-    const makes = () => (now && now.id === video.id && (now.pieces.has(n) || (!now.over && n >= now.first && n >= now.next && n < now.next + NEAR)) ? now : null);
+    const makes = () => (serves(now, video) && (now.pieces.has(n) || (!now.over && n >= now.first && n >= now.next && n < now.next + NEAR)) ? now : null);
     if (makes()) return makes();
-    if (now?.id === video.id) {
-      const until = Date.now() + (n < OPENING + NEAR && openings.has(openingKey(video)) ? OPENING_SETTLE_MS : SETTLE_MS);
+    if (leftBehind(video)) return null;
+    if (serves(now, video)) {
+      const until = Date.now() + (!video.from && n < OPENING + NEAR && openings.has(openingKey(video)) ? OPENING_SETTLE_MS : SETTLE_MS);
       while (!left.aborted && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
     }
     const before = turn;
@@ -300,7 +313,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     turn = new Promise((resolve) => (done = () => resolve(undefined)));
     try {
       await before;
-      if (!makes() && !left.aborted) await begin(video, n, starts && n >= OPENING);
+      if (!makes() && !left.aborted && !leftBehind(video)) await begin(video, n, starts && !video.from && n >= OPENING);
       return makes();
     } finally {
       done();
@@ -313,17 +326,17 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
    */
   async function piece(video, n, left = new AbortController().signal) {
     const began = Date.now();
-    const first = openings.get(openingKey(video))?.[n];
+    const first = video.from ? undefined : openings.get(openingKey(video))?.[n];
     const say = (/** @type {string} */ what) => console.log(`upscale: piece ${n} ${what} after ${Date.now() - began} ms`);
     if (first) return say('sent, of the opening,'), first;
     for (;;) {
       const made = await attempt(video, n, left);
       if (made) return say('sent'), made;
-      if (left.aborted || now?.id !== video.id) return say('no longer wanted'), null;
+      if (left.aborted || !serves(now, video)) return say('no longer wanted'), null;
       say('held, as the TV moved elsewhere,');
       const until = Date.now() + HOLD_MS;
       while (!left.aborted && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 100));
-      if (left.aborted || now?.id !== video.id) return say('no longer wanted'), null;
+      if (left.aborted || !serves(now, video)) return say('no longer wanted'), null;
     }
   }
 
@@ -355,12 +368,18 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     /** @param {boolean} on */
     set: async (on) => void (await wanted.change({ on })),
 
-    /** Makes the first pieces from here, so the TV can begin at once. @param {Video} video @param {number} atMs */
+    /** Makes the first pieces from here, so the TV can begin at once. @param {Video} video @param {number} atMs @returns where its list begins, and how the TV gets to its place */
     async prepare(video, atMs) {
       const plan = planOf(video);
       const n = Math.min(plan.count - 1, Math.max(0, Math.floor(atMs / 1000 / seconds(plan, plan.perPiece))));
-      const ready = (await attempt(video, n, undefined, true)) && (n + 1 === plan.count || (await attempt(video, n + 1)));
+      const kept = (await wanted.read()).begin;
+      const begin = BEGINS.includes(kept) ? kept : 'list';
+      const from = begin === 'list' ? n : 0;
+      const its = { ...video, from };
+      told = { id: video.id, from };
+      const ready = (await attempt(its, n, undefined, true)) && (n + 1 === plan.count || (await attempt(its, n + 1)));
       if (!ready) throw problem('Something else began to play.', 409);
+      return { from, fromMs: Math.round(seconds(plan, from * plan.perPiece) * 1000), begin };
     },
 
     piece,

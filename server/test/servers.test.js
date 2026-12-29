@@ -26,7 +26,7 @@ let listed = null;
 let app;
 /** What was to be upscaled. @type {import('../lib/upscale.js').Video[]} */
 const upscaled = [];
-const upscale = /** @type {import('../lib/upscale.js').Upscale} */ ({ on: async () => false, set: async () => {}, prepare: async (video) => void upscaled.push(video), piece: async () => null, stop() {}, close() {} });
+const upscale = /** @type {import('../lib/upscale.js').Upscale} */ ({ on: async () => false, set: async () => {}, prepare: async (video) => (upscaled.push(video), { from: 0, fromMs: 0, begin: 'list' }), piece: async () => null, stop() {}, close() {} });
 
 /** @param {import('node:http').Server} s */
 const open = async (s) => {

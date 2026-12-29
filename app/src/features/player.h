@@ -75,8 +75,11 @@ class PlayerScreen : public app::Screen {
   void ask_upscaled();
   void play_upscaled(const data::Upscaled& up);
   void load_upscaled(int64_t at_ms);
+  void move_upscaled(int64_t to_ms);  // the PC begins anew there, and nothing plays until it has
+  // The PC's list begins where the video was asked for: any other place needs another list.
+  bool own_list() const { return up_held_ || (up_ == Up::On && up_now_.begin == data::Upscaled::Begin::List); }
   void skip(int64_t by_ms);
-  void leave_upscaled(const std::string& why);  // back to the video as it is; why: "" when the owner turned it off
+  void leave_upscaled(const std::string& why, int64_t still_ms = 0);  // back to the video as it is; why: "" when the owner turned it off; still_ms: how long the picture had stood still
   void follow_upscale(float now);
   int64_t length_ms() const;
   // Where the bar stands: where a move in progress would land, else where the video is.

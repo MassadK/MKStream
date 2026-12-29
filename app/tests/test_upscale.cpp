@@ -45,4 +45,8 @@ TEST("only anime can be upscaled, and the PC remembers that it is on") {
   const auto up = data::read_upscaled(R"({"path":"/stream/episode/1/upscaled.m3u8","width":3840,"height":2160,"note":""})");
   CHECK_EQ(up.path, std::string("/stream/episode/1/upscaled.m3u8"));
   CHECK_EQ(up.height, 2160);
+  CHECK(up.begin == data::Upscaled::Begin::Both);
+  const auto list = data::read_upscaled(R"({"path":"/stream/episode/1/upscaled-29.m3u8","fromMs":58058,"begin":"list","width":3840,"height":2160,"note":""})");
+  CHECK(list.begin == data::Upscaled::Begin::List);
+  CHECK_EQ(list.from_ms, 58058);
 }

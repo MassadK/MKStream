@@ -136,14 +136,15 @@ void Video::on_message(const char* kind, const std::string& text) {
     // webOS 6 nests it: {"currentTime":{"currentTime":3761784}} (milliseconds, about every 200 ms).
     const auto t = r["currentTime"];
     const double v = t["currentTime"].valid() ? t["currentTime"].num(-1) : t.num(-1);
+    const int64_t from = from_ms_;
     if (time_events_++ < 3) logx::info("video time: " + text.substr(0, 160));
     if (v < 0) return;
     if (playing_ && ticks_ms() - time_told_at_ > kTellTimeMs) {
       time_told_at_ = ticks_ms();
-      logx::info("video time: " + std::to_string(static_cast<int64_t>(v)) + ", the app's clock " + std::to_string(position_ms_.load()));
+      logx::info("video time: " + std::to_string(static_cast<int64_t>(v)) + (from > 0 ? " from " + std::to_string(from) : "") + ", the app's clock " + std::to_string(position_ms_.load()));
     }
     // The player said it had found the start, but it is elsewhere: sought once more. Its unit may not be known yet.
-    if (playing_ && start_unproven_.exchange(false) && !near_start(v, started_at_) && !near_start(v * 1000, started_at_)) {
+    if (playing_ && start_unproven_.exchange(false) && !near_start(v, started_at_ - from) && !near_start(v * 1000, started_at_ - from)) {
       logx::info("video: not at its start, sought again");
       return seek(started_at_);
     }
@@ -168,7 +169,7 @@ void Video::on_message(const char* kind, const std::string& text) {
     if (time_scale_ == 0) return;
     picture_known_ = true;
     if (seeks_out_ > 0 && now - seek_asked_at_ < kSeekWaitMs) return;
-    clock_at(static_cast<int64_t>(v * time_scale_));
+    clock_at(static_cast<int64_t>(v * time_scale_) + from);
     return;
   }
   // What the file holds and how the picture is shown are told whole: which soundtracks the TV found, and which HDR.
@@ -195,7 +196,7 @@ void Video::on_message(const char* kind, const std::string& text) {
       if (!reseeked_) {
         reseeked_ = true;
         if (sought_) start_unproven_ = true;
-        else if (started_at_ > 0) seek_to = started_at_.load();
+        else if (how_ != How::Place && started_at_ > from_ms_) seek_to = started_at_.load();
         if (muted_) mute_again = true;
       }
     } else if (r["paused"].valid()) {
@@ -232,7 +233,7 @@ void Video::on_message(const char* kind, const std::string& text) {
       const auto si = r["sourceInfo"];
       double d = si["duration"].num(-1);
       if (d <= 0 && si["programInfo"].size() > 0) d = si["programInfo"].at(0)["duration"].num(-1);
-      if (d >= 5000) duration_ms_ = static_cast<int64_t>(d);
+      if (d >= 5000) duration_ms_ = static_cast<int64_t>(d) + from_ms_;
     } else if (r["videoInfo"].valid()) {
       picture_known_ = true;
       // Its size (a clip whose size wasn't known at start: the window's source rectangle follows it in pump()).
@@ -248,7 +249,9 @@ void Video::on_message(const char* kind, const std::string& text) {
   if (mute_again) set_muted(true);
 }
 
-bool Video::start(const std::string& url, int width, int height, int64_t start_ms, bool after_unload) {
+bool Video::start(const std::string& url, int width, int height, int64_t start_ms, bool after_unload, How how, int64_t from_ms) {
+  how_ = how;
+  from_ms_ = from_ms;
   ++gen_;
   playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = loaded_ = false;
   seeks_out_ = 0;
@@ -261,7 +264,7 @@ bool Video::start(const std::string& url, int width, int height, int64_t start_m
   active_ = true;
   position_ms_ = start_ms;
   started_at_ = start_ms;
-  pending_seek_ = start_ms > 0 ? start_ms : -1;
+  pending_seek_ = how == How::Both && start_ms > from_ms ? start_ms : -1;
   rate_ = 1;
   {
     std::lock_guard lock(mu_);
@@ -319,7 +322,7 @@ bool Video::load(const std::string& url, int width, int height, int64_t start_ms
   const std::string payload = "{\"uri\":" + json::quote(url) + ",\"type\":\"media\",\"payload\":{\"option\":{\"appId\":" + json::quote(app_id()) +
                               ",\"windowId\":" + json::quote(window_id_) +
                               // Where to begin, as LG's mediaOption has it (the seek after loading is a second try).
-                              (start_ms > 0 ? ",\"transmission\":{\"playTime\":{\"start\":" + std::to_string(start_ms) + "}}" : std::string()) +
+                              (how_ != How::Seek && start_ms > from_ms_ ? ",\"transmission\":{\"playTime\":{\"start\":" + std::to_string(start_ms - from_ms_) + "}}" : std::string()) +
                               // Plex's stream is a playlist: the HLS pipeline, not a plain file download.
                               (url.find(".m3u8") != std::string::npos ? ",\"mediaTransportType\":\"HLS\"" : "") + "}}}";
   logx::info("video load: window " + window_id_ + ", app " + app_id());
@@ -428,7 +431,7 @@ void Video::seek(int64_t ms) {
     std::lock_guard lock(mu_);
     still_.stirred(ticks_ms());
   }
-  call("seek", ",\"position\":" + std::to_string(ms));
+  call("seek", ",\"position\":" + std::to_string(std::max<int64_t>(0, ms - from_ms_)));
 }
 void Video::set_rate(float rate) {
   if (clock_since_ != 0) clock_run(true);

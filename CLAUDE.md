@@ -45,12 +45,12 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - The player's small print is `lib/stats.js` (what Plex knows of the file, what the TV is sent and what converts it) and what the TV's player says
   (`PlayerScreen::stats`). While something is converted, it asks `…/sent` every few seconds: Plex tells in `/transcode/sessions` whether graphics hardware helps.
 - Upscale (anime only): the TV can't touch LG's video layer, so `lib/upscale.js` has ffmpeg enlarge the picture on the PC's graphics card
-  (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
-  so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
+  (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list at once, from the place it should begin to the end; pieces
+  are made when asked for. LG's player freezes when sent to a place inside such a list, so every move makes a new list, whose times begin at 0
+  (`fromMs` says where that is; `platform/video` adds it, so the app knows only the video's own time). `begin` in `data/upscale.json` tries the older ways. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
   A video on another Plex server is read from there while it is made, through an address only this PC can open (`lib/doorway.js`).
   If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video. LG's player can also freeze there
-  and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player loads the video again at that place. It asks for the first pieces
-  before it goes to where it should begin, so those are made on their own first; a piece it moved away from is held, never refused.
+  and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player loads the video again at that place. A piece it moved away from is held, never refused.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

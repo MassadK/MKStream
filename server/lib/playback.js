@@ -131,8 +131,8 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   /** @param {string} id */
   const stopUpscale = (id) => (newAsk(id), upscale.stop(upscaledId(id)));
 
-  /** What upscaling needs to know of an anime video. @param {string} id */
-  async function enlarged(id) {
+  /** What upscaling needs to know of an anime video. @param {string} id @param {number} [from] the piece the TV's list begins with */
+  async function enlarged(id, from = 0) {
     const item = await full(id);
     const { media, here, sound } = await chosen(id, item);
     const part = media?.Part?.[0];
@@ -145,6 +145,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       tall: Number(media.height ?? 0),
       video: {
         id: upscaledId(id),
+        from,
         file: here ? String(part.file) : (/** @type {import('./reply.js').Req} */ req, /** @type {import('./reply.js').Res} */ res) => plex.relay(req, res, String(part.key)),
         lengthMs,
         fps: Number(picture?.frameRate ?? 0),
@@ -213,25 +214,26 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const ask = newAsk(id);
       if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
       const { video, tall } = await enlarged(id);
-      await upscale.prepare(video, Number(atMs) || 0);
+      const { from, fromMs, begin } = await upscale.prepare(video, Number(atMs) || 0);
       if (ask !== upscaleAsks.get(id)) {
         upscale.stop(upscaledId(id));
         throw problem('Upscaling was turned off.', 409);
       }
       await upscale.set(true);
-      return { path: `${streamAt}/${id}/upscaled.m3u8`, ...SIZE, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
+      return { path: `${streamAt}/${id}/upscaled${from ? `-${from}` : ''}.m3u8`, fromMs, begin, ...SIZE, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
     },
 
-    /** The lists the TV plays the upscaled video from. @param {string} id @param {boolean} pieces the list of the pieces, not the first one */
-    async upscaledList(id, pieces) {
+    /** The lists the TV plays the upscaled video from. @param {string} id @param {boolean} pieces the list of the pieces, not the first one @param {number} from the piece it begins with */
+    async upscaledList(id, pieces, from) {
       const plan = planOf((await enlarged(id)).video);
+      const name = (/** @type {string} */ what) => `${what}${from ? `-${from}` : ''}`;
       // What Plex converted for it until now is over.
       if (!pieces) converted.stop(id);
-      return pieces ? listOf(plan, 'upscaled') : mainListOf(plan, 'upscaled-pieces.m3u8');
+      return pieces ? listOf(plan, name('upscaled'), from) : mainListOf(plan, `${name('upscaled-pieces')}.m3u8`);
     },
 
-    /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away */
-    upscaledPiece: async (id, n, left) => upscale.piece((await enlarged(id)).video, n, left),
+    /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away @param {number} from the piece its list begins with */
+    upscaledPiece: async (id, n, left, from) => upscale.piece((await enlarged(id, from)).video, n, left),
 
     /** For the title's page: the switches and languages it has, null for those it hasn't. @param {string} id @param {Json} item */
     async switches(id, item) {

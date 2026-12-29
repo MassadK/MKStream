@@ -1,6 +1,7 @@
 // Upscaling anime to 4K, which the PC does: what it answers, and whether it keeps up.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -8,9 +9,13 @@ namespace data {
 
 // The upscaled video the PC has begun to make.
 struct Upscaled {
+  // How the TV gets to a place in the middle. List: what it plays begins there, and a move loads another one; the others play the whole video.
+  enum class Begin { List, Place, Seek, Both };
   std::string path;
   std::string note;  // something to know about it ("" for none)
   int width = 0, height = 0;
+  int64_t from_ms = 0;  // where in the video its beginning is
+  Begin begin = Begin::Both;
 };
 
 // path is "" when the answer can't be read.
