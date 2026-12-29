@@ -49,7 +49,8 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
   A video on another Plex server is read from there while it is made, through an address only this PC can open (`lib/doorway.js`).
   If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video. LG's player can also freeze there
-  and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player seeks to that place again.
+  and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player loads the video again at that place. It asks for the first pieces
+  before it goes to where it should begin, so those are made on their own first; a piece it moved away from is held, never refused.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

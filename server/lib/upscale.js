@@ -37,8 +37,14 @@ const NEAR = 4;
 /** A jump is followed when it is still wanted after this long: a player asks for the beginning before it moves. */
 const SETTLE_MS = 200;
 const PIECE_MS = 40_000;
-/** The first asks after a start or a jump are told in the log: which pieces the TV joins at. */
-const TOLD = 8;
+/** The TV's player asks for the first pieces of a video before it goes where it should begin: made once, on their own. */
+const OPENING = 3;
+/** Further than those, before it goes: not taken for a jump at once. */
+const OPENING_SETTLE_MS = 3000;
+/** Openings kept, a few MB each. */
+const OPENINGS = 3;
+/** A piece the TV still waits for after a jump away from it is made after all. It is never refused: LG's player takes that for the end of the picture. */
+const HOLD_MS = 10_000;
 /** Nobody asked for a piece in this long: the graphics card is let go. The next ask starts it again. */
 const IDLE_MS = 3 * 60_000;
 const CHECK_MS = 60_000;
@@ -124,7 +130,8 @@ export function makeArgs(video, input, plan, first, encoder, settings) {
     '-map_metadata', '-1', '-map_chapters', '-1',
     // The picture may end before the sound: its last frame stays, so every piece in the list comes.
     '-vf', `fps=${rate}:start_time=0,tpad=stop=-1:stop_mode=clone,${enlarge}`,
-    '-frames:v', String(plan.frames - skipped),
+    // The sound has to end with the picture.
+    '-frames:v', String(plan.frames - skipped), '-t', (seconds(plan, plan.frames - skipped) + 0.001).toFixed(6),
     '-c:v', encoder, ...settings, '-g', String(plan.perPiece), '-bsf:v', LABELS,
     ...(!sound ? [] : kept ? ['-c:a', 'copy'] : ['-c:a', 'eac3', '-b:a', sound.channels > 2 ? '640k' : '256k', ...(sound.channels > 6 ? ['-ac', '6'] : [])]),
     '-output_ts_offset', at.toFixed(6),
@@ -187,10 +194,15 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   /**
    * One run of ffmpeg, from one piece to the end of the video or to a jump.
    * @typedef {{ id: string, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
-   *   over: boolean, said: string, told: number, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
+   *   over: boolean, said: string, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
    */
   /** @type {Run | null} */
   let now = null;
+  /** The first pieces of the videos upscaled last, for as long as they stay the same video. @type {Map<string, Buffer[]>} */
+  const openings = new Map();
+  /** The one being made. @type {{ id: string, child: Program } | null} */
+  let opening = null;
+  const openingKey = (/** @type {Video} */ v) => `${v.id}/${v.lengthMs}/${v.sound?.index}`;
   /** The last start, so that two never run at once. */
   let turn = Promise.resolve();
 
@@ -210,6 +222,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
 
   /** @param {string} [id] only when it is this video's */
   function stop(id) {
+    if (opening && (!id || opening.id === id)) opening.child.kill();
     if (!now || (id && now.id !== id)) return;
     const run = now;
     now = null;
@@ -218,16 +231,42 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     wake(run);
   }
 
-  /** @param {Video} video @param {number} first */
-  async function begin(video, first) {
+  /** Makes the first pieces, when they aren't kept. Without them it goes on too. @param {Video} video @param {string} program @param {string} encoder */
+  async function makeOpening(video, program, encoder) {
+    const key = openingKey(video);
+    if (openings.has(key)) return;
+    const plan = planOf(video);
+    const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
+    const child = spawn(program, makeArgs(video, input, { ...plan, frames: OPENING * plan.perPiece }, 0, encoder, encoders[encoder] ?? []), folder);
+    const mine = (opening = { id: video.id, child });
+    /** @type {Buffer[]} */
+    const pieces = [];
+    const cutter = createCutter((p) => pieces.push(p));
+    child.stdout?.on('data', (/** @type {Buffer} */ d) => cutter.add(d));
+    child.stderr?.resume();
+    const code = await new Promise((resolve) => {
+      child.on('error', () => resolve(-1));
+      child.on('close', resolve);
+    });
+    if (opening === mine) opening = null;
+    if (code !== 0) return;
+    cutter.end();
+    if (pieces.length < OPENING) return;
+    openings.set(key, pieces);
+    if (openings.size > OPENINGS) openings.delete(/** @type {string} */ (openings.keys().next().value));
+  }
+
+  /** @param {Video} video @param {number} first @param {boolean} [withOpening] the TV is about to load it, not at its beginning */
+  async function begin(video, first, withOpening = false) {
     const { program, encoder, why } = await check();
     if (!encoder) throw problem(`The PC can't upscale: ${why}`, 503);
     stop();
+    if (withOpening) await makeOpening(video, program, encoder);
     const plan = planOf(video);
     const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
     const child = spawn(program, makeArgs(video, input, plan, first, encoder, encoders[encoder] ?? []), folder);
     /** @type {Run} */
-    const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', told: 0, waiting: new Set() };
+    const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
     now = run;
     console.log(`upscale: made from piece ${first} on (${at(plan, first)} s)`);
     const cutter = createCutter((piece) => {
@@ -248,17 +287,20 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     });
   }
 
-  /** The run that makes this piece, a new one when none does. @param {Video} video @param {number} n @param {AbortSignal} left */
-  async function runFor(video, n, left) {
+  /** The run that makes this piece, a new one when none does. @param {Video} video @param {number} n @param {AbortSignal} left @param {boolean} starts the TV hasn't loaded it yet */
+  async function runFor(video, n, left, starts) {
     const makes = () => (now && now.id === video.id && (now.pieces.has(n) || (!now.over && n >= now.first && n >= now.next && n < now.next + NEAR)) ? now : null);
     if (makes()) return makes();
-    if (now?.id === video.id) await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
+    if (now?.id === video.id) {
+      const until = Date.now() + (n < OPENING + NEAR && openings.has(openingKey(video)) ? OPENING_SETTLE_MS : SETTLE_MS);
+      while (!left.aborted && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     const before = turn;
     let done = () => {};
     turn = new Promise((resolve) => (done = () => resolve(undefined)));
     try {
       await before;
-      if (!makes() && !left.aborted) await begin(video, n);
+      if (!makes() && !left.aborted) await begin(video, n, starts && n >= OPENING);
       return makes();
     } finally {
       done();
@@ -266,14 +308,30 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   }
 
   /**
-   * One piece of the video, made when it isn't there yet; null when the TV no longer wants it.
+   * One piece of the video for the TV, made when it isn't there yet; null when nobody wants it any more.
    * @param {Video} video @param {number} n @param {AbortSignal} [left] the TV went away
    */
   async function piece(video, n, left = new AbortController().signal) {
+    const began = Date.now();
+    const first = openings.get(openingKey(video))?.[n];
+    const say = (/** @type {string} */ what) => console.log(`upscale: piece ${n} ${what} after ${Date.now() - began} ms`);
+    if (first) return say('sent, of the opening,'), first;
+    for (;;) {
+      const made = await attempt(video, n, left);
+      if (made) return say('sent'), made;
+      if (left.aborted || now?.id !== video.id) return say('no longer wanted'), null;
+      say('held, as the TV moved elsewhere,');
+      const until = Date.now() + HOLD_MS;
+      while (!left.aborted && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+      if (left.aborted || now?.id !== video.id) return say('no longer wanted'), null;
+    }
+  }
+
+  /** The same, null also when a jump took its place. @param {Video} video @param {number} n @param {AbortSignal} [left] @param {boolean} [starts] */
+  async function attempt(video, n, left = new AbortController().signal, starts = false) {
     if (n >= planOf(video).count) throw problem('no such piece', 404);
-    const run = await runFor(video, n, left);
+    const run = await runFor(video, n, left, starts);
     if (!run || left.aborted) return null;
-    if (run.told++ < TOLD) console.log(`upscale: piece ${n} asked, ${run.pieces.has(n) ? 'ready' : 'not made yet'}; those from ${run.first} to ${run.next - 1} were made`);
     run.asked = n;
     run.at = Date.now();
     for (const k of run.pieces.keys()) if (k < n - BEHIND) run.pieces.delete(k);
@@ -301,7 +359,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     async prepare(video, atMs) {
       const plan = planOf(video);
       const n = Math.min(plan.count - 1, Math.max(0, Math.floor(atMs / 1000 / seconds(plan, plan.perPiece))));
-      const ready = (await piece(video, n)) && (n + 1 === plan.count || (await piece(video, n + 1)));
+      const ready = (await attempt(video, n, undefined, true)) && (n + 1 === plan.count || (await attempt(video, n + 1)));
       if (!ready) throw problem('Something else began to play.', 409);
     },
 

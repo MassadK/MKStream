@@ -74,6 +74,8 @@ class PlayerScreen : public app::Screen {
   // Upscaling, for anime. The PC needs a few seconds to begin: what plays goes on meanwhile.
   void ask_upscaled();
   void play_upscaled(const data::Upscaled& up);
+  void load_upscaled(int64_t at_ms);
+  void skip(int64_t by_ms);
   void leave_upscaled(const std::string& why);  // back to the video as it is; why: "" when the owner turned it off
   void follow_upscale(float now);
   int64_t length_ms() const;
@@ -140,6 +142,7 @@ class PlayerScreen : public app::Screen {
   bool up_paused_ = false;     // it was paused when the picture or the language changed
   int up_ask_ = 0;             // only the newest ask's answer counts
   data::UpscaleWatch up_watch_;
+  data::Upscaled up_now_;  // what plays while it is on
   int up_stills_ = 0;  // how often its picture stood still
 
   data::Alive alive_;

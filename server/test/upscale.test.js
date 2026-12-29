@@ -27,7 +27,7 @@ const pieceOf = (n) => Buffer.concat([packet(0), packet(0x1000), packet(0x100, {
 function pretendFfmpeg() {
   /** @type {{ args: string[], first: number, made: number, killed: boolean }[]} */
   const runs = [];
-  const state = { runs, broken: '', trials: 0 };
+  const state = { runs, broken: '', slow: false, trials: 0 };
   const spawn = (/** @type {string} */ _program, /** @type {string[]} */ args) => {
     const child = Object.assign(new EventEmitter(), { stdout: new PassThrough({ highWaterMark: 1000 }), stderr: new PassThrough(), kill: () => {} });
     const end = (/** @type {number | null} */ code) => setImmediate(() => child.emit('close', code));
@@ -54,7 +54,7 @@ function pretendFfmpeg() {
         }
         if (!run.killed) child.stdout.once('end', () => end(0)).end();
       };
-      setImmediate(go);
+      if (!state.slow) setImmediate(go);
     }
     return /** @type {any} */ (child);
   };
@@ -125,14 +125,17 @@ test('ffmpeg begins at the piece, on the video\'s own clock, and passes on sound
 test('pieces are made as they are asked for, a few ahead; a jump starts again there', async () => {
   const { state, upscale } = upscaler();
   await upscale.prepare(VIDEO, 60_000);
-  assert.equal(state.runs[0]?.first, 29);
+  assert.deepEqual(state.runs.map((r) => r.first), [0, 29]);
+  // Before it goes to its place the TV asks for the beginning, which is there and disturbs nothing.
+  for (const n of [0, 1, 2]) assert.equal(markOf(await upscale.piece(VIDEO, n)), n);
+  assert.equal(state.runs.length, 2);
   for (const n of [29, 30, 31, 32]) assert.equal(markOf(await upscale.piece(VIDEO, n)), n);
   await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.ok((state.runs[0]?.made ?? 0) < 25, `it waits: ${state.runs[0]?.made}`);
-  assert.equal(state.runs.length, 1);
+  assert.ok((state.runs[1]?.made ?? 0) < 25, `it waits: ${state.runs[1]?.made}`);
+  assert.equal(state.runs.length, 2);
 
   assert.equal(markOf(await upscale.piece(VIDEO, 200)), 200);
-  assert.deepEqual(state.runs.map((r) => [r.first, r.killed]), [[29, true], [200, false]]);
+  assert.deepEqual(state.runs.map((r) => [r.first, r.killed]), [[0, false], [29, true], [200, false]]);
   // Back to one no longer kept.
   assert.equal(markOf(await upscale.piece(VIDEO, 10)), 10);
   // The last piece, shorter than the others.
@@ -150,6 +153,24 @@ test('a jump the player gives up at once starts nothing', async () => {
   assert.equal(await first, null);
   assert.equal(markOf(await upscale.piece(VIDEO, 101)), 101);
   assert.equal(state.runs.length, 1);
+});
+
+test('a piece the player moved away from is not refused: it waits until the player lets go', async () => {
+  const { state, upscale } = upscaler();
+  await upscale.piece(VIDEO, 100);
+  const left = new AbortController();
+  // Far ahead of what is made, so it is waited for while another jump takes its place.
+  state.slow = true;
+  let answered = false;
+  const waiting = upscale.piece(VIDEO, 300, left.signal).then((p) => ((answered = true), p));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  state.slow = false;
+  assert.equal(markOf(await upscale.piece(VIDEO, 500)), 500 % 256);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(answered, false);
+  left.abort();
+  assert.equal(await waiting, null);
+  assert.deepEqual(state.runs.map((r) => r.first), [100, 300, 500]);
 });
 
 test('one video at a time, and stopping lets the graphics card go', async () => {

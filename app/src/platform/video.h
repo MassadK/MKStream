@@ -57,9 +57,10 @@ class Video {
   bool active() const { return active_ && !failed_; }
   // The picture has moved at least once (the position went past where it started): the stream really plays.
   bool shown() const { return shown_; }
-  // For how long the picture has stood still although it should play, and where that is.
+  // For how long the picture has stood still although it should play.
   uint64_t still_ms() const;
-  int64_t still_at_ms() const;
+  // A seek was asked for that the TV's player hasn't answered.
+  bool seeking() const { return seeks_out_ > 0; }
   int64_t position_ms() const { return position_ms_; }
   // The clip's length as the TV's player reports it (0 until it does; for a trailer the PC doesn't measure).
   int64_t duration_ms() const { return duration_ms_; }
