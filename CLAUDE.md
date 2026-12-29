@@ -17,6 +17,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - `features/section` is the start of Movies, TV shows and Anime alike (`data::Kind` says which); `features/title` picks the
   page behind a card, `movie` or `show`. The player goes on to the next episode by itself: same screen, new `VideoItem`.
 - `lib/versions.js` picks which file of a title plays: the sharpest, and of two as good the one the TV plays as it is.
+  One still being downloaded comes last (`damage.js`: by the room it takes on the disk), and what was known of it stays while it plays.
 - Films and shows share `server/lib/shelf.js` (lists, rows, filters), `details.js`, `playback.js` (videos, progress, intro
   and credits) and `matching.js`. `movies.js`/`movie.js` and `shows.js`/`show.js` hold only what differs. Anime is not a
   library: it is the anime shows and films of every chosen one. A library marked anime stays out of TV shows.

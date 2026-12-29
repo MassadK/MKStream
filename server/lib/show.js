@@ -170,7 +170,7 @@ export function createShow({ plex, shows, matching, tools, switches }) {
         season.episodes.push(describe(e));
         seasons.set(key, season);
       }
-      const facts = [kindOf(t, item), sizeOf(new Set(counted.map((e) => e.parentIndex)).size, counted.length), yearsText(item, counted), next ? resolutionText(bestMedia(next)) : '', voices];
+      const facts = [kindOf(t, item), sizeOf(new Set(counted.map((e) => e.parentIndex)).size, counted.length), yearsText(item, counted), next ? resolutionText(bestMedia(nextFull ?? next)) : '', voices];
       const code = next ? episodeCode(next, single) : '';
       // "Resume episode 9", but "Resume S2 E5".
       const said = code.replace(/^E(?=pisode)/, 'e');

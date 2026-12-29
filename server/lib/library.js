@@ -3,6 +3,7 @@
 import { join } from 'node:path';
 import { createAnime } from './anime.js';
 import { createCaptions } from './captions.js';
+import { markMissing } from './damage.js';
 import { createLibraries } from './libraries.js';
 import { createMatching } from './matching.js';
 import { createMovie } from './movie.js';
@@ -44,7 +45,10 @@ export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites 
     async function* inFull(kind, ids) {
       for (let i = 0; i < ids.length; i += TOGETHER) {
         const { Metadata = [] } = await plex.get(`/library/metadata/${ids.slice(i, i + TOGETHER).join(',')}`);
-        for (const item of Metadata) yield { kind, id: String(item.ratingKey), item };
+        for (const item of Metadata) {
+          await markMissing(plex, item);
+          yield { kind, id: String(item.ratingKey), item };
+        }
       }
     }
     yield* inFull('movie', (await movies.all()).map((m) => m.id));

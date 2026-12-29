@@ -304,7 +304,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       if (!media?.Part?.[0]) return { way: 'no file', picture: '', sound: '', subtitles: [], notes: [], decide: false };
       const [p] = streams(media, 1);
       const here = needsPc(media);
-      const lost = unknown(media) && (await damaged(plex.file(media.Part[0])));
+      const lost = unknown(media) && (media.missing || (await damaged(plex.file(media.Part[0]))));
       const why = !sound ? '' : silent(sound) ? "the TV hasn't this sound" : "the other soundtracks can't be hidden";
       const versions = (item.Media ?? []).length;
       return {
@@ -312,7 +312,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         picture: [media.container, p?.codec ?? media.videoCodec, p?.profile, p?.bitDepth && `${p.bitDepth} bit`, p?.level && `level ${p.level}`, p?.chromaSubsampling, resolutionText(media), hdrText(p, !vision?.on), p?.scanType === 'interlaced' && 'interlaced'].filter(Boolean).join(', '),
         sound: sound ? [sound.codec, sound.profile, channelsText(Number(sound.channels)) || `${sound.channels} channels`].filter(Boolean).join(' ') : 'none',
         subtitles: unusable(media),
-        notes: [versions > 1 && `${versions} versions`, easierChosen(item) && 'plays another version, that needs less converting', media.Part.length > 1 && 'in several files', !p && !lost && "Plex hasn't looked into the file"].filter((n) => typeof n === 'string'),
+        notes: [versions > 1 && `${versions} versions`, easierChosen(item) && 'plays another version, that needs less converting', media.Part.length > 1 && 'in several files', media.missing && !lost && "isn't fully downloaded", !p && !lost && "Plex hasn't looked into the file"].filter((n) => typeof n === 'string'),
         decide: convert || here,
       };
     },
@@ -346,7 +346,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
       // One Plex knows nothing of may still play, unless it never arrived whole. If that can't be seen, the TV tries.
-      if (extra === '' && unknown(media) && (await damaged(plex.file(media.Part[0])).catch(() => false))) throw problem("This file isn't complete, so it can't play. It needs to be downloaded or copied again.", 409);
+      if (extra === '' && unknown(media) && (media.missing || (await damaged(plex.file(media.Part[0])).catch(() => false)))) throw problem("This file isn't complete, so it can't play. It needs to be downloaded or copied again.", 409);
       const choice = extra === '' ? await chosen(id, item) : null;
       // Plex converts it when this PC can't.
       const here = !!choice && needsPc(media);
@@ -370,7 +370,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         durationMs: Number(media.duration ?? what.duration ?? 0),
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
-        note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
+        note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : media.missing ? "This file isn't fully downloaded yet. It may stop on the way." : '',
         prepare: here ? `${api}/${id}/converted` : '',
         upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
