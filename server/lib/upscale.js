@@ -37,6 +37,8 @@ const NEAR = 4;
 /** A jump is followed when it is still wanted after this long: a player asks for the beginning before it moves. */
 const SETTLE_MS = 200;
 const PIECE_MS = 40_000;
+/** The first asks after a start or a jump are told in the log: which pieces the TV joins at. */
+const TOLD = 8;
 /** Nobody asked for a piece in this long: the graphics card is let go. The next ask starts it again. */
 const IDLE_MS = 3 * 60_000;
 const CHECK_MS = 60_000;
@@ -65,6 +67,9 @@ export function planOf({ lengthMs, fps }) {
 
 /** @param {Plan} plan @param {number} frames */
 const seconds = ({ rate }, frames) => (frames * rate[1]) / rate[0];
+
+/** Where a piece begins, for the log. @param {Plan} plan @param {number} n */
+const at = (plan, n) => seconds(plan, n * plan.perPiece).toFixed(3);
 
 /** The list of all the pieces, for the TV. @param {Plan} plan @param {string} folder */
 export function listOf(plan, folder) {
@@ -182,7 +187,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   /**
    * One run of ffmpeg, from one piece to the end of the video or to a jump.
    * @typedef {{ id: string, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
-   *   over: boolean, said: string, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
+   *   over: boolean, said: string, told: number, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
    */
   /** @type {Run | null} */
   let now = null;
@@ -222,8 +227,9 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
     const child = spawn(program, makeArgs(video, input, plan, first, encoder, encoders[encoder] ?? []), folder);
     /** @type {Run} */
-    const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
+    const run = { id: video.id, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', told: 0, waiting: new Set() };
     now = run;
+    console.log(`upscale: made from piece ${first} on (${at(plan, first)} s)`);
     const cutter = createCutter((piece) => {
       run.pieces.set(run.next++, piece);
       wake(run);
@@ -267,6 +273,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     if (n >= planOf(video).count) throw problem('no such piece', 404);
     const run = await runFor(video, n, left);
     if (!run || left.aborted) return null;
+    if (run.told++ < TOLD) console.log(`upscale: piece ${n} asked, ${run.pieces.has(n) ? 'ready' : 'not made yet'}; those from ${run.first} to ${run.next - 1} were made`);
     run.asked = n;
     run.at = Date.now();
     for (const k of run.pieces.keys()) if (k < n - BEHIND) run.pieces.delete(k);

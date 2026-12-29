@@ -420,6 +420,11 @@ void Video::seek(int64_t ms) {
   }
   ++seeks_out_;
   seek_asked_at_ = ticks_ms();
+  {
+    // It has as long again to move: LG's player answers a little later.
+    std::lock_guard lock(mu_);
+    still_.stirred(ticks_ms());
+  }
   call("seek", ",\"position\":" + std::to_string(ms));
 }
 void Video::set_rate(float rate) {
