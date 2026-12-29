@@ -54,9 +54,8 @@ export function watchedText(times, lastAt) {
   return `${times} times${when ? `, last ${when}` : ''}`;
 }
 
-/** The best of a movie's files. @param {Json} item @returns {Json | undefined} */
-export const bestMedia = (item) => [...(item.Media ?? [])].sort((a, b) => rank(b) - rank(a))[0];
-const rank = (/** @type {Json} */ media) => RESOLUTIONS[/** @type {keyof typeof RESOLUTIONS} */ (String(media.videoResolution ?? '').toLowerCase())] ?? 0;
+/** How sharp a file is, to compare it with another. */
+export const resolutionRank = (/** @type {Json} */ media) => RESOLUTIONS[/** @type {keyof typeof RESOLUTIONS} */ (String(media.videoResolution ?? '').toLowerCase())] ?? 0;
 
 /** "4K", "1080p", "SD", "" when Plex doesn't know. @param {Json | undefined} media */
 export function resolutionText(media) {
@@ -100,9 +99,8 @@ export function soundText(s) {
 
 const joined = (/** @type {string[]} */ words) => [...new Set(words.filter(Boolean))].join(', ');
 
-/** "About this file" on the movie's page: name and value. @param {Json} item @returns {[string, string][]} */
-export function fileFacts(item) {
-  const media = bestMedia(item);
+/** "About this file" on the movie's page: name and value. @param {Json} item @param {Json | undefined} media the file that plays @returns {[string, string][]} */
+export function fileFacts(item, media) {
   /** @type {[string, string][]} */
   const rows = [];
   if (media) {

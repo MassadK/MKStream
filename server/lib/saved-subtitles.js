@@ -3,7 +3,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createStore } from './store.js';
-import { bestMedia } from './words.js';
+import { bestMedia } from './versions.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {{ n: number, codec: string, languageCode: string, title: string, sourceKey: string, site: string, hearingImpaired: boolean, forced: boolean }} Saved n: its number, and its file's name */

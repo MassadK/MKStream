@@ -8,18 +8,20 @@ import { randomUUID } from 'node:crypto';
 const AT = '/video/:/transcode/universal';
 /** Plex's own idea of an LG TV would convert the picture too, so it is asked as a player that says itself what it can do. */
 const PLAYER = { 'X-Plex-Platform': 'Chrome', 'X-Plex-Product': 'Plex Web', 'X-Plex-Client-Profile-Name': 'generic' };
-/** What it can play. Without "replace" Plex keeps a target of its own of the same kind, and ours counts for nothing. @param {boolean} replace @param {string} [more] */
-const able = (replace, more = '') =>
+/**
+ * What it can play. Without "replace" Plex keeps a target of its own of the same kind, and ours counts for nothing.
+ * @param {boolean} replace @param {number} [channels] never more than the track has: Plex could make 5.1 of stereo @param {string} [more]
+ */
+const able = (replace, channels = 6, more = '') =>
   `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=eac3,ac3${replace ? '&replace=true' : ''})` +
-  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=6&replace=true)` +
-  // The TV plays HEVC in 10 bit, which Plex would turn into H.264 otherwise.
-  `${replace ? '+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)' : ''}${more}`;
-const ABLE = able(true);
+  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=${channels}&replace=true)` +
+  // The TV plays HEVC in 10 bit, which Plex would turn into H.264 otherwise, but not H.264 in 10 bit, which Plex may pass on.
+  `${replace ? '+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=8&replace=true)' : ''}${more}`;
+const usual = (/** @type {Video} */ { sound }) => able(true, Math.min(6, Math.max(2, Number(sound.channels) || 6)));
 /** Other ways to say it, only to see what Plex makes of them. @type {Record<string, string>} */
 const ALSO = {
-  now: ABLE,
   before: able(false),
-  'ten-bit': able(true, '+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=10&replace=true)'),
+  'ten-bit': able(true, 6, '+add-limitation(scope=videoCodec&scopeName=h264&type=upperBound&name=video.bitDepth&value=10&replace=true)'),
 };
 /** Plex knows by then what it converts. */
 const TELL_MS = 5000;
@@ -46,9 +48,9 @@ export function createStreams({ plex }) {
   }
 
   /** How Plex is asked for a video. @param {string} session @param {Video} video @param {string} [can] @returns {[Record<string, string | number>, Record<string, string>]} */
-  const order = (session, { id, media }, can = ABLE) => [
+  const order = (session, video, can = usual(video)) => [
     {
-      path: `/library/metadata/${id}`, mediaIndex: media, partIndex: 0, protocol: 'hls', fastSeek: 1, directPlay: 0, directStream: 1, directStreamAudio: 1,
+      path: `/library/metadata/${video.id}`, mediaIndex: video.media, partIndex: 0, protocol: 'hls', fastSeek: 1, directPlay: 0, directStream: 1, directStreamAudio: 1,
       videoResolution: '3840x2160', videoQuality: 100, maxVideoBitrate: 200_000, subtitles: 'none', audioBoost: 100, session, transcodeSessionId: session,
     },
     { ...PLAYER, 'X-Plex-Client-Profile-Extra': can, 'X-Plex-Session-Identifier': session },
@@ -72,7 +74,7 @@ export function createStreams({ plex }) {
   async function tell(session) {
     if (now?.id !== session) return;
     const s = await sessionOf(session);
-    if (s) console.log(`converted: picture ${s.videoDecision}, ${s.sourceVideoCodec} to ${s.videoCodec}. Sound ${s.audioDecision}, ${s.sourceAudioCodec} to ${s.audioCodec}`);
+    if (s) console.log(`converted: picture ${s.videoDecision}, ${s.sourceVideoCodec} to ${s.videoCodec}. Sound ${s.audioDecision}, ${s.sourceAudioCodec} to ${s.audioCodec}, ${s.audioChannels} channels`);
   }
 
   return {
@@ -113,7 +115,7 @@ export function createStreams({ plex }) {
     /** What Plex would do with a video, without starting anything. @param {Video} video @param {string} way one of ALSO @param {string} [can] or what the TV can play in Plex's own words, to try others */
     async decision(video, way, can = '') {
       const id = randomUUID();
-      const [params, sent] = order(id, video, can || (ALSO[way] ?? ABLE));
+      const [params, sent] = order(id, video, can || ALSO[way]);
       const said = JSON.parse(await plex.text(`${AT}/decision`, params, sent)).MediaContainer ?? {};
       const medium = said.Metadata?.[0]?.Media?.[0];
       const only = (/** @type {Record<string, any>} */ s) => ({ kind: s.streamType === 1 ? 'picture' : 'sound', decision: s.decision, codec: s.codec, bitDepth: s.bitDepth, profile: s.profile, level: s.level, channels: s.channels });

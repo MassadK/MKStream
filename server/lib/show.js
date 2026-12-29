@@ -3,7 +3,8 @@ import { aboutTitle, createDetails, partPicture, problem } from './details.js';
 import { LIBRARY, createPlayback, creditsAt, introOf } from './playback.js';
 import { pictureLink, pictureOf, short } from './shelf.js';
 import { episodeCode, kindOf, showCard, sizeOf } from './shows.js';
-import { bestMedia, imdbScore, lengthText, resolutionText, streams } from './words.js';
+import { imdbScore, lengthText, resolutionText, streams } from './words.js';
+import { bestMedia } from './versions.js';
 
 /** @typedef {import('./shelf.js').Json} Json */
 

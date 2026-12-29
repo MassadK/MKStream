@@ -8,7 +8,8 @@ import { animeVoices, languagesOf, pickSound, silent, soundChoice } from './soun
 import { sentAsItIs, sentByPlex, sentConverted, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
 import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
-import { bestMedia, channelsText, hdrText, languageOf, resolutionText, streams } from './words.js';
+import { channelsText, hdrText, languageOf, resolutionText, streams } from './words.js';
+import { bestMedia, easierChosen, needsPc } from './versions.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
@@ -136,12 +137,6 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     upscale.stop(upscaledId(id), plain);
   }
 
-  /** The TV has no H.264 in 10 bit. Plex's server would convert it on its processor, often too slow: this PC does it. @param {Json | undefined} media */
-  function needsPc(media) {
-    const picture = media && streams(media, 1)[0];
-    return picture?.codec === 'h264' && (Number(picture.bitDepth ?? 8) > 8 || /high 10|hi10/i.test(String(picture.profile ?? '')));
-  }
-
   /** Begins to make a video for the TV, and answers once the first pieces are there. @param {string} id @param {boolean} plain @param {{ atMs?: unknown, lengthMs?: unknown }} asked */
   async function make(id, plain, { atMs, lengthMs }) {
     const ask = newAsk(id, plain);
@@ -161,6 +156,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     const { media, here, sound } = await chosen(id, item);
     const part = media?.Part?.[0];
     if (!part?.key) throw problem('Plex has no file for this one.', 404);
+    // Plex's server would convert it on its processor, often too slow: this PC does it.
     if (plain && !needsPc(media)) throw problem('This one is played as it is.', 404);
     if (!plain && !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
     const [picture] = streams(media, 1);
@@ -314,7 +310,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         picture: [media.container, p?.codec ?? media.videoCodec, p?.profile, p?.bitDepth && `${p.bitDepth} bit`, p?.level && `level ${p.level}`, p?.chromaSubsampling, resolutionText(media), hdrText(p, !vision?.on), p?.scanType === 'interlaced' && 'interlaced'].filter(Boolean).join(', '),
         sound: sound ? [sound.codec, sound.profile, channelsText(Number(sound.channels)) || `${sound.channels} channels`].filter(Boolean).join(' ') : 'none',
         subtitles: unusable(media),
-        notes: [versions > 1 && `${versions} versions`, media.Part.length > 1 && 'in several files', !p && "Plex hasn't looked into the file"].filter((n) => typeof n === 'string'),
+        notes: [versions > 1 && `${versions} versions`, easierChosen(item) && 'plays another version, that needs less converting', media.Part.length > 1 && 'in several files', !p && "Plex hasn't looked into the file"].filter((n) => typeof n === 'string'),
         decide: convert || here,
       };
     },
