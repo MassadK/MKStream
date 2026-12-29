@@ -169,6 +169,11 @@ export function createApp({
       if (bytes) sendPiece(res, bytes);
       else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
     }],
+    // Only for this PC itself: http://localhost:48190/stream/episode/1/decision, also with ?way=before or ten-bit.
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/decision$/, async (req, res, m, url, on) => {
+      if (!/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '')) return sendJson(res, 404, { error: 'not found' });
+      sendJson(res, 200, await on.videosOf(m[1]).decision(m[2] ?? '', url.searchParams.get('way') ?? 'now'));
+    }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m, _url, on) => sendList(res, req.method === 'HEAD' ? '' : await on.videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m, _url, on) => on.streams.piece(req, res, m[1] ?? '')],
     ['GET', /^\/media\/(movie|episode)\/(\d+)\/vision\.mp4$/, (req, res, m, _url, on) => on.videosOf(m[1]).sendMp4(req, res, m[2] ?? '')],

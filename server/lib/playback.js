@@ -170,6 +170,14 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     return told;
   }
 
+  /** @param {string} id @returns {Promise<import('./stream.js').Video>} */
+  async function toConvert(id) {
+    const item = await full(id);
+    const { media, sound } = await chosen(id, item);
+    if (!media?.Part?.[0] || !sound) throw problem('Plex has no file for this one.', 404);
+    return { id, media: item.Media.indexOf(media), part: String(media.Part[0].id), sound };
+  }
+
   /** Its subtitles as the TV gets them. @param {string} id @param {Json} media */
   const tracks = (id, media) => captionsOf(media).map((s) => ({ path: `${api}/${id}/subtitles/${s.id}`, label: s.label, preferred: s.preferred, source: s.source, picture: s.picture }));
 
@@ -266,12 +274,18 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       stopUpscale(id);
     },
 
+    /** What Plex would convert of it, and what the file is made of: to find out why. @param {string} id @param {string} way */
+    async decision(id, way) {
+      const video = await toConvert(id);
+      const item = await full(id);
+      const [picture] = streams(item.Media[video.media], 1);
+      const { codec, profile, level, bitDepth, refFrames, width, height, bitrate } = picture ?? {};
+      return { file: { container: item.Media[video.media].container, codec, profile, level, bitDepth, refFrames, width, height, bitrate, sound: video.sound.codec, channels: video.sound.channels }, plex: await converted.decision(video, way) };
+    },
+
     /** The list that Plex's converted stream starts from. @param {string} id */
     async converted(id) {
-      const item = await full(id);
-      const { media, sound } = await chosen(id, item);
-      if (!media?.Part?.[0] || !sound) throw problem('Plex has no file for this one.', 404);
-      const video = { id, media: item.Media.indexOf(media), part: String(media.Part[0].id), sound };
+      const video = await toConvert(id);
       await freeing;
       return converted.start(video).catch(async (e) => {
         if (e.answered !== 400) throw e;
