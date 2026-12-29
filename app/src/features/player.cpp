@@ -28,6 +28,7 @@ constexpr int kSearchMs = 45'000;      // a site on the internet answers, then P
 constexpr uint64_t kStillMs = 6000;    // LG's player sometimes stands still in the upscaled video: brought back after this long (well, it never stood for 4 s)
 constexpr uint64_t kStillSeekingMs = 15'000;  // while it looks for another place: the PC has to make that first
 constexpr int kStills = 2;             // as many times, then the video goes on without
+constexpr float kCutOffMs = 60'000;     // a video that is cut off is loaded again by itself, but not sooner than this after the last time
 constexpr int64_t kMovedMs = 40'000;    // the video is this far past the place the PC was asked for: it was moved, not only played on
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
@@ -529,6 +530,14 @@ void PlayerScreen::update(ui::Ctx& c) {
   if (pending_ >= 0 && c.now_ms - pending_at_ >= kCommitMs) seek_to(pending_);
   // They stay while the video is paused, loading or moving.
   if (!v.playing() || pending_ >= 0) shown_at_ = std::max(shown_at_, controls_ ? c.now_ms : shown_at_);
+  // Once by itself, then the message. The upscaled one that never showed goes back to the plain video instead.
+  if (v.cut_off() && (v.shown() || up_ == Up::Off) && c.now_ms - again_at_ > kCutOffMs) {
+    again_at_ = c.now_ms;
+    logx::info("the video was cut off, loaded again");
+    const int64_t at = v.position_ms();
+    v.stop();
+    begin(at);
+  }
   if (v.failed()) show(c);
   if (v.playing() != was_playing_ || (v.playing() && c.now_ms - reported_at_ > kReportMs)) {
     was_playing_ = v.playing();

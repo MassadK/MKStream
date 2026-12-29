@@ -55,6 +55,8 @@ class Video {
   bool ended() const { return ended_; }
   void unload_late(const std::string& load_answer);  // a load answered after its video closed
   bool failed() const { return failed_; }
+  // It failed because what it was sent stopped coming, while it played or loaded: the same again may well work.
+  bool cut_off() const { return failed_ && cut_off_; }
   bool buffering() const { return buffering_; }
   // A video is loaded (playing or paused) and hasn't failed: the app's window stays see-through over it.
   bool active() const { return active_ && !failed_; }
@@ -89,7 +91,7 @@ class Video {
   std::atomic<bool> playing_{false}, ended_{false}, failed_{false}, buffering_{false}, active_{false}, shown_{false};
   // pending_seek_: where to go once the TV's player has the video, -1 for nowhere.
   std::atomic<int64_t> position_ms_{0}, pending_seek_{-1}, started_at_{0}, duration_ms_{0};
-  std::atomic<bool> loaded_{false};
+  std::atomic<bool> loaded_{false}, cut_off_{false};
   data::Standstill still_;  // under mu_
   uint64_t time_told_at_ = 0;
   // Seeks LG's player hasn't answered, and when the last was asked: until then it still tells the place it left.
