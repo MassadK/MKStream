@@ -31,6 +31,8 @@ uint64_t ticks_ms() {
 [[maybe_unused]] constexpr uint64_t kUnloadWaitMs = 3000, kUnloadSettleMs = 300;
 // LG's word for a soundtrack it has no decoder for. It then goes on with another one, so the video hasn't failed.
 constexpr int64_t kSoundNotSupported = 200;
+// Its words for a stream that stopped coming: "Media Not Found", "Network Error", and "Server sent bad data" from inside.
+constexpr int64_t kStreamErrors[] = {202, 300, 61725};
 // Unless nothing plays this long after it.
 constexpr uint64_t kDoubtMs = 20'000;
 // The answer to a seek is waited for no longer than this: LG's player may answer two at once.
@@ -211,7 +213,12 @@ void Video::on_message(const char* kind, const std::string& text) {
     } else if (r["error"]["errorCode"].integer() == kSoundNotSupported) {
       if (!playing_) doubt_at_ = ticks_ms();
     } else if (r["error"].valid()) {
+      // Paused, nobody waits for it.
+      cut_off_ = (playing_ || !shown_) && std::ranges::find(kStreamErrors, r["error"]["errorCode"].integer()) != std::end(kStreamErrors);
       failed_ = true;
+      // The time stands where the picture does: counted on, Plex would hear of a place nobody saw.
+      playing_ = buffering_ = false;
+      clock_run(false);
       state_ = "The TV's player stopped: " + r["error"]["errorText"].str(text.substr(0, 160));
     } else if (r["loadCompleted"].valid()) {
       state_ = "Starting…";
@@ -253,7 +260,7 @@ bool Video::start(const std::string& url, int width, int height, int64_t start_m
   how_ = how;
   from_ms_ = from_ms;
   ++gen_;
-  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = loaded_ = false;
+  playing_ = ended_ = failed_ = buffering_ = shown_ = picture_known_ = reseeked_ = sought_ = start_unproven_ = loaded_ = cut_off_ = false;
   seeks_out_ = 0;
   time_scale_ = 0;
   duration_ms_ = 0;

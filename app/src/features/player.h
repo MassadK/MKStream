@@ -119,6 +119,7 @@ class PlayerScreen : public app::Screen {
   size_t focus_ = 0;
 
   float reported_at_ = 0;
+  float again_at_ = -1e9f;     // when a video that was cut off was last loaded again
   bool was_playing_ = false;
 
   int64_t pending_ = -1;       // a move in progress: where it would land
