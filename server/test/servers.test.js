@@ -131,6 +131,24 @@ test('a file that is not on this PC is read from its server, and only what needs
   assert.deepEqual(into.subarray(2), sample.subarray(100, 108));
 });
 
+test('the survey sorts the videos of every server by how they would be sent, without starting or naming any', async () => {
+  other.asked.length = near.asked.length = 0;
+  let found = await get('/survey');
+  for (let i = 0; found.running !== false && i < 200; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    found = await get('/survey');
+  }
+  assert.deepEqual([found.running, found.problems], [false, {}]);
+  const many = (/** @type {number} */ n, /** @type {RegExp} */ way) => found.groups.filter((/** @type {any} */ g) => g.server === n && way.test(g.way)).reduce((/** @type {number} */ sum, /** @type {any} */ g) => sum + g.many, 0);
+  assert.equal(found.looked, many(0, /./) + many(1, /./));
+  assert.ok(many(0, /by this PC/) > 0 && many(0, /^as it is/) > many(0, /by this PC/));
+  const [tenBit] = found.groups.filter((/** @type {any} */ g) => /by this PC/.test(g.way));
+  assert.match(tenBit.picture, /h264, high 10, 10 bit/);
+  assert.equal(tenBit.plex.plex.streams[1].codec, 'eac3');
+  assert.ok(!/Cloud|Harbor|token|\\\\/i.test(JSON.stringify(found)));
+  assert.ok([...other.asked, ...near.asked].every((a) => a.includes('/decision?')), 'nothing is started or changed');
+});
+
 test('the choice is kept, also when plex.tv is away; a server that is gone or off can be left', async () => {
   const was = listed;
   listed = null;

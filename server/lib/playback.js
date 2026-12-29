@@ -1,14 +1,14 @@
 // Playing a film, an episode or an extra, and keeping its place in Plex.
-import { captionsOf } from './captions.js';
+import { captionsOf, unusable } from './captions.js';
 import { extrasOf, problem } from './details.js';
 import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { onlySoundOfMp4, plainMp4 } from './mp4.js';
-import { animeVoices, languagesOf, pickSound, soundChoice } from './sound.js';
+import { animeVoices, languagesOf, pickSound, silent, soundChoice } from './sound.js';
 import { sentAsItIs, sentByPlex, sentConverted, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
 import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
-import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words.js';
+import { bestMedia, channelsText, hdrText, languageOf, resolutionText, streams } from './words.js';
 
 /** @typedef {Record<string, any>} Json */
 /** @typedef {ReturnType<typeof createPlayback>} Playback */
@@ -299,6 +299,24 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     begunAgain(id) {
       converted.stop(id);
       stopMaking(id);
+    },
+
+    /** How it would be sent, and why, for the survey. @param {string} id @param {Json} item @returns {Promise<import('./survey.js').Plan>} */
+    async plan(id, item) {
+      const { media, sound, convert, vision, others } = await chosen(id, item);
+      if (!media?.Part?.[0]) return { way: 'no file', picture: '', sound: '', subtitles: [], notes: [], decide: false };
+      const [p] = streams(media, 1);
+      const here = needsPc(media);
+      const why = !sound ? '' : silent(sound) ? "the TV hasn't this sound" : "the other soundtracks can't be hidden";
+      const versions = (item.Media ?? []).length;
+      return {
+        way: here ? 'picture converted by this PC' : convert ? `sound converted by Plex: ${why}` : others.length ? 'as it is, other soundtracks hidden' : 'as it is',
+        picture: [media.container, p?.codec ?? media.videoCodec, p?.profile, p?.bitDepth && `${p.bitDepth} bit`, p?.level && `level ${p.level}`, p?.chromaSubsampling, resolutionText(media), hdrText(p, !vision?.on), p?.scanType === 'interlaced' && 'interlaced'].filter(Boolean).join(', '),
+        sound: sound ? [sound.codec, sound.profile, channelsText(Number(sound.channels)) || `${sound.channels} channels`].filter(Boolean).join(' ') : 'none',
+        subtitles: unusable(media),
+        notes: [versions > 1 && `${versions} versions`, media.Part.length > 1 && 'in several files', !p && "Plex hasn't looked into the file"].filter((n) => typeof n === 'string'),
+        decide: convert || here,
+      };
     },
 
     /** What Plex would convert of it, and what the file is made of: to find out why. @param {string} id @param {string} way @param {string} [can] */

@@ -151,6 +151,8 @@ export function createShow({ plex, shows, matching, tools, switches }) {
     /** The show of an episode. @param {string} id */
     showOf: async (id) => (await find(id)).show,
 
+    episodesOf,
+
     /** @param {string} id */
     async page(id) {
       const t = await shows.find(id);

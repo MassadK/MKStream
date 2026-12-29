@@ -117,6 +117,8 @@ export function createServers({ plex, file, make, now = Date.now }) {
     /** The one on this PC. */
     home,
     current,
+    /** All of them, the one on this PC first. */
+    all: async () => [home, ...(await store.read()).others.map(libraryOf)],
 
     /** Another sign-in: its servers are asked for again. */
     signedInAgain: () => void (listAgainAt = 0),
