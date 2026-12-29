@@ -301,13 +301,13 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       stopMaking(id);
     },
 
-    /** What Plex would convert of it, and what the file is made of: to find out why. @param {string} id @param {string} way */
-    async decision(id, way) {
+    /** What Plex would convert of it, and what the file is made of: to find out why. @param {string} id @param {string} way @param {string} [can] */
+    async decision(id, way, can) {
       const video = await toConvert(id);
       const item = await full(id);
       const [picture] = streams(item.Media[video.media], 1);
       const { codec, profile, level, bitDepth, refFrames, width, height, bitrate } = picture ?? {};
-      return { file: { container: item.Media[video.media].container, codec, profile, level, bitDepth, refFrames, width, height, bitrate, sound: video.sound.codec, channels: video.sound.channels }, plex: await converted.decision(video, way) };
+      return { file: { container: item.Media[video.media].container, codec, profile, level, bitDepth, refFrames, width, height, bitrate, sound: video.sound.codec, channels: video.sound.channels }, plex: await converted.decision(video, way, can) };
     },
 
     /** The list that Plex's converted stream starts from. @param {string} id */
