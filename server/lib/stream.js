@@ -11,7 +11,9 @@ const PLAYER = { 'X-Plex-Platform': 'Chrome', 'X-Plex-Product': 'Plex Web', 'X-P
 /** What it can play. Without "replace" Plex keeps a target of its own of the same kind, and ours counts for nothing. @param {boolean} replace @param {string} [more] */
 const able = (replace, more = '') =>
   `add-transcode-target(type=videoProfile&context=streaming&protocol=hls&container=mpegts&videoCodec=h264,hevc&audioCodec=eac3,ac3${replace ? '&replace=true' : ''})` +
-  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=6&replace=true)${more}`;
+  `+add-limitation(scope=videoAudioCodec&scopeName=eac3&type=upperBound&name=audio.channels&value=6&replace=true)` +
+  // The TV plays HEVC in 10 bit, which Plex would turn into H.264 otherwise.
+  `${replace ? '+add-limitation(scope=videoCodec&scopeName=hevc&type=upperBound&name=video.bitDepth&value=10&replace=true)' : ''}${more}`;
 const ABLE = able(true);
 /** Other ways to say it, only to see what Plex makes of them. @type {Record<string, string>} */
 const ALSO = {
@@ -108,15 +110,15 @@ export function createStreams({ plex }) {
       return now?.of.startsWith(`${video}/`) ? sessionOf(now.id) : null;
     },
 
-    /** What Plex would do with a video, without starting anything. @param {Video} video @param {string} way one of ALSO */
-    async decision(video, way) {
+    /** What Plex would do with a video, without starting anything. @param {Video} video @param {string} way one of ALSO @param {string} [can] or what the TV can play in Plex's own words, to try others */
+    async decision(video, way, can = '') {
       const id = randomUUID();
-      const [params, sent] = order(id, video, ALSO[way] ?? ABLE);
+      const [params, sent] = order(id, video, can || (ALSO[way] ?? ABLE));
       const said = JSON.parse(await plex.text(`${AT}/decision`, params, sent)).MediaContainer ?? {};
       const medium = said.Metadata?.[0]?.Media?.[0];
       const only = (/** @type {Record<string, any>} */ s) => ({ kind: s.streamType === 1 ? 'picture' : 'sound', decision: s.decision, codec: s.codec, bitDepth: s.bitDepth, profile: s.profile, level: s.level, channels: s.channels });
       return {
-        way: way in ALSO ? way : 'now', chosenInPlex: !!video.sound.selected, general: said.generalDecisionText, converting: said.transcodeDecisionText,
+        way: can ? 'own words' : way in ALSO ? way : 'now', chosenInPlex: !!video.sound.selected, general: said.generalDecisionText, converting: said.transcodeDecisionText,
         streams: (medium?.Part?.[0]?.Stream ?? []).filter((/** @type {Record<string, any>} */ s) => s.streamType < 3).map(only),
       };
     },

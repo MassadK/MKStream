@@ -170,10 +170,10 @@ export function createApp({
       if (bytes) sendPiece(res, bytes);
       else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
     }],
-    // Only for this PC itself: http://localhost:48190/stream/episode/1/decision, also with ?way=before or ten-bit.
+    // Only for this PC itself: http://localhost:48190/stream/episode/1/decision, also with ?way=before or ten-bit, or ?can= and a whole profile, encoded.
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\/decision$/, async (req, res, m, url, on) => {
       if (!/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '')) return sendJson(res, 404, { error: 'not found' });
-      sendJson(res, 200, await on.videosOf(m[1]).decision(m[2] ?? '', url.searchParams.get('way') ?? 'now'));
+      sendJson(res, 200, await on.videosOf(m[1]).decision(m[2] ?? '', url.searchParams.get('way') ?? 'now', url.searchParams.get('can') ?? ''));
     }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m, _url, on) => sendList(res, req.method === 'HEAD' ? '' : await on.videosOf(m[1]).converted(m[2] ?? ''))],
     ['GET', /^\/stream\/(?:movie|episode)\/(session\/[\w-]+(?:\/\w[\w.-]*)+)$/, (req, res, m, _url, on) => on.streams.piece(req, res, m[1] ?? '')],

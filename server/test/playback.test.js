@@ -234,6 +234,7 @@ test('the TrueHD switch is kept for the movie, and the converted video comes in 
   const why = await get('/stream/movie/103/decision');
   assert.deepEqual(why.plex.streams.map((/** @type {any} */ s) => [s.kind, s.decision, s.codec]), [['picture', 'copy', 'hevc'], ['sound', 'transcode', 'eac3']]);
   assert.equal((await get('/stream/movie/103/decision?way=before')).plex.streams[1].codec, 'mp3');
+  assert.equal((await get('/stream/movie/103/decision?can=add-settings(x)')).plex.way, 'own words');
   assert.ok(!/itself|token/i.test(JSON.stringify(why)));
   assert.ok(plex.asked.every((a) => a.includes('/decision?')));
   await post('/api/movies/103/watched', { on: false });
