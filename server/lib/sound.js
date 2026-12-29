@@ -17,13 +17,13 @@ const talkedOver = (/** @type {Json} */ s) => /comment/i.test(`${s.title ?? ''} 
 export const languagesOf = (sounds) => [...new Set(sounds.filter((s) => !talkedOver(s)).map(languageOf))];
 
 /**
- * The language of an anime nobody chose one for: Japanese when that is what its file marks as usual, "" to go by Plex. Plex
- * may have another track selected, by its own language setting or for no reason but that it comes first.
+ * The language of an anime nobody chose one for: Japanese when the file has it, whatever Plex or the file marks. "" to go by
+ * those when it hasn't.
  * @param {Json[]} sounds
  */
 export function animeVoices(sounds) {
-  const usual = sounds.find((s) => s.default && !talkedOver(s));
-  return usual && language(usual) === 'jpn' ? languageOf(usual) : '';
+  const own = sounds.find((s) => /^(jpn|ja)$/.test(String(s.languageCode ?? s.languageTag ?? '')) && !talkedOver(s));
+  return own ? languageOf(own) : '';
 }
 
 /** Which soundtrack plays and what marks it, for the log. @param {Json[]} sounds @param {Json | undefined} sound @param {string} wanted */
