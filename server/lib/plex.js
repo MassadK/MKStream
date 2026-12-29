@@ -84,7 +84,14 @@ function createLine({ server, identity, fetchPlex }) {
 
   return {
     /** What Plex answers, without its wrapping. @param {string} path @param {Record<string, string | number>} [params] @returns {Promise<Json>} */
-    get: async (path, params = {}) => (await (await ask('GET', path, params)).json()).MediaContainer ?? {},
+    async get(path, params = {}) {
+      const res = await ask('GET', path, params);
+      // Cut off part way, or too slow for the time there is.
+      const said = await res.json().catch(() => {
+        throw problem(`${server.name} stopped in the middle of its answer.`, 503);
+      });
+      return said.MediaContainer ?? {};
+    },
 
     /** A request whose answer doesn't matter. @param {'GET' | 'PUT'} method @param {string} path @param {Record<string, string | number>} params */
     async send(method, path, params) {
@@ -172,7 +179,7 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
   /** How MKStream names itself to Plex. */
   async function identity() {
     let { client } = await store.read();
-    if (!client) ({ client } = await store.change({ client: randomUUID() }));
+    if (!client) ({ client } = await store.change((now) => ({ client: now.client || randomUUID() })));
     return {
       Accept: 'application/json',
       'X-Plex-Client-Identifier': client,
@@ -235,7 +242,11 @@ export function createPlex({ file, version, fetchPlex = fetch }) {
 
     /** Whether the code was typed. The sign-in is kept only when the Plex on this PC accepts it. */
     async checkSignIn() {
-      if (!pin) return { done: await this.signedIn(), expired: false };
+      if (!pin) {
+        // Without a code to wait for (MKStream was started again meanwhile), the TV has to show a new one.
+        const done = await this.signedIn();
+        return { done, expired: !done };
+      }
       if (Date.now() > pin.until) return (pin = null), { done: false, expired: true };
       const res = await fetchPlex(`${PINS}/${pin.id}`, { headers: await identity(), signal: AbortSignal.timeout(TIMEOUT_MS) }).catch(() => null);
       const token = res?.ok ? (await res.json()).authToken : '';

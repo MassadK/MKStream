@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "app/request.h"
 #include "features/filter_panel.h"
@@ -32,8 +33,16 @@ LibraryScreen::LibraryScreen(app::Services& svc, data::MovieChoice choice, std::
   grid_.gap_x = 20;
   grid_.gap_y = 30;
   grid_.cell_h = std::round(grid_.cell_w() * 1.5f);
-  app::request<data::MovieFilters>(svc_, alive_, {std::string(data::words(choice_.kind).api) + "/filters"}, data::read_movie_filters, [this](data::MovieFilters f, const std::string&) { filters_ = std::move(f); });
+  ask_filters();
   load();
+}
+
+void LibraryScreen::ask_filters() {
+  if (std::exchange(asking_filters_, true)) return;
+  app::request<data::MovieFilters>(svc_, alive_, {std::string(data::words(choice_.kind).api) + "/filters"}, data::read_movie_filters, [this](data::MovieFilters f, const std::string&) {
+    asking_filters_ = false;
+    filters_ = std::move(f);
+  });
 }
 
 void LibraryScreen::load() {
@@ -134,7 +143,11 @@ void LibraryScreen::draw(ui::Ctx& c) {
 
 app::Outcome LibraryScreen::open_filter(size_t chip) {
   app::Outcome out;
-  if (filters_.sorts.empty()) return out;
+  if (filters_.sorts.empty()) {
+    ask_filters();
+    out.note = "The PC hasn't sent the choices yet. Try again in a moment.";
+    return out;
+  }
   out.open = std::make_unique<FilterPanel>(svc_, filters_, choice_, chip, [this](const data::MovieChoice& picked) {
     if (picked == choice_) return;
     choice_ = picked;

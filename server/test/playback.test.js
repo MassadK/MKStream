@@ -195,6 +195,12 @@ test('the TrueHD switch is kept for the movie, and the converted video comes in 
   assert.equal((await fetch(new URL('00002.ts', next))).status, 200);
   await post('/api/movies/103/progress', { state: 'stopped', timeMs: 5000 });
   assert.equal((await fetch(new URL('00003.ts', next))).status, 404);
+  // Left before the picture came, it stops too, and the place in Plex stays as it was.
+  const again = new URL(/** @type {string} */ ((await (await fetch(base + path)).text()).split('\n').find((l) => l.startsWith('session/'))), base + path);
+  plex.asked.length = 0;
+  await post('/api/movies/103/progress', { state: 'left' });
+  assert.equal((await fetch(new URL('00001.ts', again))).status, 404);
+  assert.ok(!plex.asked.some((a) => a.includes('/:/timeline')));
   await post('/api/movies/103/trueHd', { on: false });
   assert.equal((await post('/api/movies/999/trueHd', { on: true })).status, 404);
 });

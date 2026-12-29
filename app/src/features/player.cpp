@@ -23,8 +23,10 @@ constexpr float kCommitMs = 700;   // the video jumps this long after the last l
 constexpr int64_t kSkipMs = 10'000;
 constexpr int64_t kKeyMs = 30'000;  // the remote's rewind and forward keys move at least this far
 constexpr float kReportMs = 10'000;
-constexpr float kCuesAgainMs = 1500;
+constexpr float kCuesAgainMs = 1500, kCuesAfterProblemMs = 5000;
 constexpr int kSearchMs = 45'000;      // a site on the internet answers, then Plex fetches the file
+constexpr uint64_t kStillMs = 10'000;    // LG's player sometimes stands still in the upscaled video: brought back after this long
+constexpr int kStills = 2;             // as many times, then the video goes on without
 constexpr int kUpscaleAskMs = 90'000;  // the PC answers once the first pieces are made
 constexpr float kNextMs = 10'000;  // the next episode starts this long after its picture came
 constexpr float kIntroY = 924, kSubtitleBottomIntro = 890;
@@ -176,7 +178,9 @@ void PlayerScreen::toggle_play() {
   if (up_held_) return;
   if (v.failed()) {
     // The TV took the video away (another app needed the player) or it broke: from where it was.
-    begin(v.position_ms());
+    const int64_t at = v.position_ms();
+    v.stop();
+    begin(at);
   } else if (v.playing()) {
     v.pause();
   } else {
@@ -206,7 +210,7 @@ void PlayerScreen::ask_upscaled() {
   up_ = Up::Asked;
   const int64_t length = length_ms();
   const std::string body = "{\"on\":true,\"atMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length) + "}";
-  app::request<data::Upscaled>(svc_, alive_, {item_.upscale, body, true, kUpscaleAskMs}, data::read_upscaled, [this, ask = ++up_ask_](data::Upscaled up, const std::string& problem) {
+  app::request<data::Upscaled>(svc_, alive_, {item_.upscale, body, false, kUpscaleAskMs}, data::read_upscaled, [this, ask = ++up_ask_](data::Upscaled up, const std::string& problem) {
     if (ask != up_ask_) return;
     if (!problem.empty() || up.path.empty()) return leave_upscaled(problem.empty() ? "The PC's answer can't be read." : problem);
     play_upscaled(up);
@@ -219,6 +223,7 @@ void PlayerScreen::play_upscaled(const data::Upscaled& up) {
   up_paused_ = !up_held_ && !v.playing();
   up_held_ = false;
   up_ = Up::On;
+  up_stills_ = 0;
   item_.upscale_on = true;
   note_ = up.note;
   up_watch_.moved(last_ms_);
@@ -257,6 +262,11 @@ void PlayerScreen::follow_upscale(float now) {
   // Once it has played, a stop is the TV's: another app may have needed the player. Play goes on from there.
   if (v.failed() && !v.shown()) return leave_upscaled("The TV couldn't play the PC's picture.");
   if (v.failed() || v.ended()) return;
+  if (v.shown() && v.still_ms() > kStillMs && length_ms() - v.position_ms() > 5000) {
+    if (++up_stills_ > kStills) return leave_upscaled("The picture kept standing still.");
+    logx::info("upscale: the picture stands still, sought again");
+    return seek_to(v.still_at_ms());
+  }
   using Verdict = data::UpscaleWatch::Verdict;
   switch (up_watch_.look(now, !v.shown() || v.buffering(), v.shown() && !v.playing())) {
     case Verdict::Fine: break;
@@ -361,6 +371,12 @@ void PlayerScreen::ask_cues() {
     // Not when others were chosen meanwhile, or the next episode began.
     if (track_ < 0 || item_.subtitles[static_cast<size_t>(track_)].path != path) return;
     logx::info("subtitles: " + std::to_string(cues.list.size()) + (cues.done ? "" : " so far") + (problem.empty() ? "" : " (" + problem + ")"));
+    if (!problem.empty() && !cues_.empty()) {
+      // Those that came stay, and the rest is asked for again.
+      asking_cues_ = false;
+      cues_again_at_ = last_ms_ + kCuesAfterProblemMs;
+      return;
+    }
     if (!problem.empty()) {
       complain("The subtitles didn't come. " + problem);
       return choose_subtitles(-1);
@@ -439,8 +455,12 @@ void PlayerScreen::back_on_top() {
 }
 
 void PlayerScreen::report(const char* state) {
-  // Not before the picture moved: a video that never started must not lose its place.
-  if (item_.progress.empty() || !svc_.video.shown()) return;
+  if (item_.progress.empty()) return;
+  // Not before the picture moved: a video that never started must not lose its place. What the PC made for it stops.
+  if (!svc_.video.shown()) {
+    if (state == std::string_view("stopped")) app::tell(svc_, item_.progress, "{\"state\":\"left\"}");
+    return;
+  }
   app::tell(svc_, item_.progress, "{\"state\":" + json::quote(state) + ",\"timeMs\":" + std::to_string(svc_.video.position_ms()) + ",\"lengthMs\":" + std::to_string(length_ms()) + "}");
 }
 

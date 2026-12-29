@@ -48,7 +48,8 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   (libplacebo running `server/anime4k`, then the card's HEVC encoder). The TV gets a list of the whole video at once; pieces are made when asked for,
   so time and moving stay the video's own. Needs an ffmpeg with libplacebo on the PC's PATH ("full" builds have it). RX 580: about 1.9 times real time.
   A video on another Plex server is read from there while it is made, through an address only this PC can open (`lib/doorway.js`).
-  If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video.
+  If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video. LG's player can also freeze there
+  and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player seeks to that place again.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.
@@ -79,7 +80,7 @@ Every push to `main` publishes the package to the `tv-app` release, which `updat
   once. Check with `nm -D --undefined-only`. The same goes for FreeType, so HarfBuzz is used without it.
 - Only libturbojpeg is bundled. HarfBuzz and SheenBidi are built in.
 - LG's player reports error 200 for a soundtrack it can't play and goes on with another: not a failure.
-- LG's player ignores a seek made while loading, and gives a 4K decoder to one video at a time: `platform/video.cpp`.
+- LG's player ignores a seek made while loading (kept until it has loaded), and gives a 4K decoder to one video at a time: `platform/video.cpp`.
 - The TV closes apps that use too much memory: keep textures within the budget in `app.cpp`.
 
 ## Service menu

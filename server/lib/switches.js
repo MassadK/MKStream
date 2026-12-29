@@ -36,14 +36,15 @@ export function createSwitches(file) {
     },
     /** @param {string} id @param {string} language as the title's page names it */
     async speak(id, language) {
-      await store.change({ language: { ...(await store.read()).language, [id]: language } });
+      await store.change((now) => ({ language: { ...now.language, [id]: language } }));
     },
     /** Turning one on turns the other off: with TrueHD the sound is converted, and that leaves no Dolby Vision. @param {string} id @param {Which} which @param {boolean} on */
     async set(id, which, on) {
-      const now = await store.read();
-      const without = (/** @type {Which} */ w) => now[w].filter((x) => x !== id);
       const other = which === 'trueHd' ? 'dolbyVision' : 'trueHd';
-      await store.change({ [which]: on ? [...without(which), id] : without(which), ...(on ? { [other]: without(other) } : {}) });
+      await store.change((now) => {
+        const without = (/** @type {Which} */ w) => now[w].filter((x) => x !== id);
+        return { [which]: on ? [...without(which), id] : without(which), ...(on ? { [other]: without(other) } : {}) };
+      });
     },
   };
 }

@@ -136,6 +136,7 @@ else ()
   add_executable(mks_tests
     tests/main.cpp
     tests/test_cues.cpp
+    tests/test_standstill.cpp
     tests/test_cursor.cpp
     tests/test_http.cpp
     tests/test_json.cpp

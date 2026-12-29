@@ -140,6 +140,7 @@ class PlayerScreen : public app::Screen {
   bool up_paused_ = false;     // it was paused when the picture or the language changed
   int up_ask_ = 0;             // only the newest ask's answer counts
   data::UpscaleWatch up_watch_;
+  int up_stills_ = 0;  // how often its picture stood still
 
   data::Alive alive_;
 };

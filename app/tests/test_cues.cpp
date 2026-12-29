@@ -13,6 +13,15 @@ TEST("cues are read and the right one shows at each moment") {
   CHECK_EQ(data::text_at(cues, 6000), std::string());
 }
 
+TEST("a long line stays under many short ones, and the same text shows once") {
+  std::vector<data::Cue> cues{{0, 100'000, "sign", -1}};
+  for (int i = 0; i < 50; ++i) cues.push_back({1000 + i * 100, 1090 + i * 100, "short", -1});
+  cues.push_back({10'000, 12'000, "layered", -1});
+  cues.push_back({10'000, 12'000, "layered", -1});
+  CHECK_EQ(data::text_at(cues, 9000), std::string("sign"));
+  CHECK_EQ(data::text_at(cues, 11'000), std::string("sign\nlayered"));
+}
+
 TEST("an answer that isn't cues gives none") {
   CHECK(data::read_cues("").list.empty());
   CHECK(data::read_cues("{\"error\":\"x\"}").list.empty());

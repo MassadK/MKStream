@@ -44,6 +44,7 @@ class MatchPanel : public app::Screen {
   ui::Rect answers_[2]{};
   ui::Scroll scroll_;
   std::optional<std::string> ended_;  // done: what to say
+  std::string note_;
   data::Alive alive_;
 };
 

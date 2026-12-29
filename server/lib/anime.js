@@ -25,7 +25,7 @@ export function createAnime(file) {
     },
     /** @param {string} id @param {boolean} on */
     async correct(id, on) {
-      await store.change({ byId: { ...(await store.read()).byId, [id]: on } });
+      await store.change((now) => ({ byId: { ...now.byId, [id]: on } }));
     },
   };
 }
