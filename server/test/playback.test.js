@@ -9,7 +9,7 @@ import { captionsOf, createCaptions } from '../lib/captions.js';
 import { openMatroska } from '../lib/matroska.js';
 import { onlySoundOfMp4, plainMp4, subtitlesOfMp4 } from '../lib/mp4.js';
 import { bitrateText, sentAsItIs, sentByPlex, sentUpscaled, statsOf } from '../lib/stats.js';
-import { languagesOf, pickSound } from '../lib/sound.js';
+import { animeVoices, languagesOf, pickSound, soundChoice } from '../lib/sound.js';
 import { parseCues } from '../lib/subtitles.js';
 import { createSubtitleSearch } from '../lib/subtitle-search.js';
 import { visionSwitch } from '../lib/switches.js';
@@ -170,6 +170,12 @@ test('without TrueHD turned on the Dolby track plays as it is; turned on, Plex c
   // The file marks the English voices as its usual: the TV would begin with those.
   assert.equal(pickSound([{ codec: 'aac', languageCode: 'jpn', selected: true }, { codec: 'aac', languageCode: 'eng', default: true }], false).alone, true);
   assert.equal(pickSound([], false).sound, undefined);
+  // Many languages, and Plex has the first one selected: an anime still speaks the Japanese its file marks.
+  const dubs = [{ index: 1, codec: 'eac3', languageCode: 'ces', selected: true }, { index: 11, codec: 'eac3', languageCode: 'jpn', default: true }];
+  assert.equal(pickSound(dubs, false).sound, dubs[0]);
+  assert.equal(pickSound(dubs, false, animeVoices(dubs)).sound, dubs[1]);
+  assert.equal(animeVoices([{ languageCode: 'jpn', selected: true }, { languageCode: 'eng', default: true }]), '', 'Japanese selected in Plex stays');
+  assert.equal(soundChoice(dubs, dubs[1], ''), "sound: 11 Japanese of 2. Chosen in MKStream: none. Selected in Plex: 1 Czech. The file's default: 11 Japanese");
 });
 
 test('the TrueHD switch is kept for the movie, and the converted video comes in pieces without the sign-in', async () => {

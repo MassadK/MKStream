@@ -17,6 +17,22 @@ const talkedOver = (/** @type {Json} */ s) => /comment/i.test(`${s.title ?? ''} 
 export const languagesOf = (sounds) => [...new Set(sounds.filter((s) => !talkedOver(s)).map(languageOf))];
 
 /**
+ * The language of an anime nobody chose one for: Japanese when that is what its file marks as usual, "" to go by Plex. Plex
+ * may have another track selected, by its own language setting or for no reason but that it comes first.
+ * @param {Json[]} sounds
+ */
+export function animeVoices(sounds) {
+  const usual = sounds.find((s) => s.default && !talkedOver(s));
+  return usual && language(usual) === 'jpn' ? languageOf(usual) : '';
+}
+
+/** Which soundtrack plays and what marks it, for the log. @param {Json[]} sounds @param {Json | undefined} sound @param {string} wanted */
+export function soundChoice(sounds, sound, wanted) {
+  const name = (/** @type {Json | undefined} */ s) => (s ? `${s.index ?? '?'} ${languageOf(s)}` : 'none');
+  return `sound: ${name(sound)} of ${sounds.length}. Chosen in MKStream: ${wanted || 'none'}. Selected in Plex: ${name(sounds.find((s) => s.selected))}. The file's default: ${name(sounds.find((s) => s.default))}`;
+}
+
+/**
  * trueHd: whether the owner can choose, so null without TrueHD, and without another track to play in its place.
  * alone: the TV would play another one by itself, so it must find only this one in the file.
  * @param {Json[]} all the file's, in its order @param {boolean} wantsTrueHd @param {string} [wanted] the language the owner chose, as languagesOf() names it
