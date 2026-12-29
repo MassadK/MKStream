@@ -17,6 +17,8 @@ import { createSubtitleSearch } from './subtitle-search.js';
 import { createSwitches } from './switches.js';
 
 /** @typedef {ReturnType<typeof createLibrary>} Library */
+/** Titles asked for at once, for the survey. */
+const TOGETHER = 20;
 
 /**
  * @param {{ plex: import('./plex.js').Plex, id: string, dir: string, pictures: string, upscale: import('./upscale.js').Upscale, vision: import('./vision.js').Vision, sites: import('./subtitle-sites.js').SubtitleSites }} options
@@ -35,7 +37,25 @@ export function createLibrary({ plex, id, dir, pictures, upscale, vision, sites 
   const movie = createMovie({ plex, movies, matching, tools, switches });
   const shows = createShows({ plex, libraries, movies, ratings, anime });
   const show = createShow({ plex, shows, matching, tools, switches });
+
+  /** Every video of the chosen libraries, with all Plex knows of it. @returns {AsyncGenerator<import('./survey.js').Video>} */
+  async function* everything() {
+    /** @param {'movie' | 'episode'} kind @param {string[]} ids @returns {AsyncGenerator<import('./survey.js').Video>} */
+    async function* inFull(kind, ids) {
+      for (let i = 0; i < ids.length; i += TOGETHER) {
+        const { Metadata = [] } = await plex.get(`/library/metadata/${ids.slice(i, i + TOGETHER).join(',')}`);
+        for (const item of Metadata) yield { kind, id: String(item.ratingKey), item };
+      }
+    }
+    yield* inFull('movie', (await movies.all()).map((m) => m.id));
+    for (const showId of await shows.ids()) yield* inFull('episode', (await show.episodesOf(showId)).map((e) => String(e.ratingKey)));
+  }
+  /** @param {import('./survey.js').Video} v */
+  const player = (v) => (v.kind === 'episode' ? show.videos : movie);
+
   return {
+    /** @type {import('./survey.js').Source} */
+    survey: { videos: everything, plan: (v) => player(v).plan(v.id, v.item), decision: (v) => player(v).decision(v.id, 'now') },
     libraries,
     anime,
     movies,

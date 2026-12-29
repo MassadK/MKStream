@@ -109,6 +109,7 @@ export function createShows({ plex, libraries, movies, ratings, anime, now = Dat
   return {
     find: shelf.find,
     unsettled: shelf.unsettled,
+    ids: async () => (await shelf.all()).map((t) => t.id),
     has: async (/** @type {string} */ id) => (await shelf.all()).some((t) => t.id === id),
 
     /** The section's screen: what is going on, what came lately, then a row for each genre. @param {Section} section */

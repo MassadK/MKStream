@@ -294,7 +294,7 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
     }
     const details = (/** @type {any} */ { hdr, imdb, episodes, library, ...f }) => ({ ...f, Rating: [...(imdb ? [{ image: 'imdb://image.rating', type: 'audience', value: imdb }] : []), { image: 'rottentomatoes://image.rating.ripe', type: 'critic', value: 8.8 }] });
     const several = /^\/library\/metadata\/(\d+(?:,\d+)+)$/.exec(path)?.[1]?.split(',');
-    if (several) return say({ Metadata: [...films, ...shows].filter((x) => several.includes(x.ratingKey)).map(details) });
+    if (several) return say({ Metadata: [...films, ...shows, ...shows.flatMap((x) => x.episodes)].filter((x) => several.includes(x.ratingKey)).map((x) => (x.type === 'episode' ? x : details(x))) });
     const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(path);
     if (leaves) return say({ Metadata: shows.find((s) => s.ratingKey === leaves[1])?.episodes.map(briefEpisode) ?? [] });
     const sub = /^\/library\/metadata\/(\d+)\/subtitles$/.exec(path);
@@ -370,7 +370,8 @@ export function createPretendPlex({ movies = 18, pictures = '', disc: discFile =
       const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
       if (!range) return void res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': bytes.length }).end(bytes);
       const [from, to] = [Number(range[1]), range[2] ? Number(range[2]) : bytes.length - 1];
-      return void res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Length': to - from + 1, 'Content-Range': `bytes ${from}-${to}/${bytes.length}` }).end(bytes.subarray(from, to + 1));
+      if (from >= bytes.length) return none(416);
+      return void res.writeHead(206, { 'Content-Type': 'video/mp4', 'Content-Length': Math.min(to + 1, bytes.length) - from, 'Content-Range': `bytes ${from}-${Math.min(to, bytes.length - 1)}/${bytes.length}` }).end(bytes.subarray(from, to + 1));
     }
     none();
   });

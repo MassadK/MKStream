@@ -11,6 +11,7 @@ import { readBody, sendJson, sendList, sendPicture, sendPiece } from './lib/repl
 import { createServers } from './lib/servers.js';
 import { createSubtitleLook } from './lib/subtitle-look.js';
 import { createSubtitleSites } from './lib/subtitle-sites.js';
+import { createSurvey } from './lib/survey.js';
 import { decodeText, parseCues } from './lib/subtitles.js';
 import { createTestVideo } from './lib/test-video.js';
 import { createTvLog } from './lib/tv-log.js';
@@ -47,6 +48,9 @@ export function createApp({
   const section = (/** @type {RegExpExecArray} */ m) => /** @type {import('./lib/shows.js').Section} */ (m[1]);
   const testVideo = createTestVideo({ sampleDir, ownDir: join(dataDir, 'test-video') });
   const tvLog = createTvLog(join(dataDir, 'logs'));
+  const survey = createSurvey({ servers: async () => (await servers.all()).map((l) => l.survey) });
+  /** @param {import('./lib/reply.js').Req} req */
+  const fromHere = (req) => /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '');
 
   /** on: the server that is chosen. @type {[method: string, path: RegExp, run: (req: import('./lib/reply.js').Req, res: import('./lib/reply.js').Res, match: RegExpExecArray, url: URL, on: import('./lib/library.js').Library) => Promise<void> | void][]} */
   const routes = [
@@ -170,9 +174,11 @@ export function createApp({
       if (bytes) sendPiece(res, bytes);
       else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
     }],
+    // Only for this PC itself, like the next one: http://localhost:48190/survey, asked again until it isn't running. ?again=1 begins anew.
+    ['GET', /^\/survey$/, (req, res, _m, url) => (fromHere(req) ? sendJson(res, 200, survey.look(url.searchParams.has('again')) ?? {}) : sendJson(res, 404, { error: 'not found' }))],
     // Only for this PC itself: http://localhost:48190/stream/episode/1/decision, also with ?way=before or ten-bit, or ?can= and a whole profile, encoded.
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\/decision$/, async (req, res, m, url, on) => {
-      if (!/^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(req.socket.remoteAddress ?? '')) return sendJson(res, 404, { error: 'not found' });
+      if (!fromHere(req)) return sendJson(res, 404, { error: 'not found' });
       sendJson(res, 200, await on.videosOf(m[1]).decision(m[2] ?? '', url.searchParams.get('way') ?? 'now', url.searchParams.get('can') ?? ''));
     }],
     ['GET', /^\/stream\/(movie|episode)\/(\d+)\.m3u8$/, async (req, res, m, _url, on) => sendList(res, req.method === 'HEAD' ? '' : await on.videosOf(m[1]).converted(m[2] ?? ''))],

@@ -54,6 +54,7 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
 - The TV has no H.264 in 10 bit (many anime files). `needsPc` in `playback.js` sees them, and `lib/upscale.js` makes them as it does upscaled ones, only `plain`: at their own size
   and without libplacebo. In the player that is `up_plain_`. When this PC can't, Plex converts it (slow on a small server).
 - Plex takes the way of converting we name only with `replace=true` (`stream.js`). `http://localhost:48190/stream/episode/ID/decision` on the PC tells what it would do.
+- `http://localhost:48190/survey` on the PC (`lib/survey.js`) sorts every video of all servers by its kind and how it would be sent. It only looks.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

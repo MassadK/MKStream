@@ -8,7 +8,8 @@ import { languageOf } from './words.js';
 
 /** Sound LG's player plays in a video. Any other, FLAC or Opus as well as DTS, it leaves out, and takes another track without a word. */
 const PLAYED = new Set(['aac', 'ac3', 'eac3', 'mp3', 'mp2', 'pcm']);
-const silent = (/** @type {Json} */ s) => !!s.codec && !PLAYED.has(String(s.codec));
+/** Whether the TV leaves it out. */
+export const silent = (/** @type {Json} */ s) => !!s.codec && !PLAYED.has(String(s.codec));
 const isTrueHd = (/** @type {Json} */ s) => s.codec === 'truehd';
 const language = (/** @type {Json} */ s) => String(s.languageCode ?? s.language ?? '');
 const talkedOver = (/** @type {Json} */ s) => /comment/i.test(`${s.title ?? ''} ${s.displayTitle ?? ''} ${s.extendedDisplayTitle ?? ''}`);

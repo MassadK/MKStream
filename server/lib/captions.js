@@ -35,6 +35,9 @@ const usable = (s, media) => {
   return MP4.has(String(media.container)) ? IN_MP4.has(String(s.codec)) : media.container === 'mkv' && (TEXT.has(String(s.codec)) || s.codec === 'pgs');
 };
 
+/** Those of a video that can't be shown, by their form. @param {Json} media @returns {string[]} */
+export const unusable = (media) => streams(media, 3).filter((s) => !usable(s, media)).map((s) => `${s.codec ?? 'unknown'} ${s.key ? 'beside' : 'inside'} ${media.container}`);
+
 /** For one a site offers, which may not say its form yet. @param {Json} s */
 export const readable = (s) => !(s.codec || s.format) || BESIDE.has(String(s.codec || s.format));
 
