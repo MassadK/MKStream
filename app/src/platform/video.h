@@ -20,7 +20,10 @@ class Video {
   // start_ms: where to begin (sought once the TV's player has loaded it).
   // after_unload: a start right after a stop waits for the stopped video's decoder to be given back (the full-screen
   // player's fail-over from one way to the next). Not for previews: they switch clips at once, their crop set after.
-  bool start(const std::string& url, int width, int height, int64_t start_ms = 0, bool after_unload = false);
+  // how: LG's player finds its place in most videos when told twice, while loading and once loaded. In others it freezes then.
+  // from_ms: the stream's own beginning is this far into the video. Every time given and told counts from the video's.
+  enum class How { Both, Place, Seek };
+  bool start(const std::string& url, int width, int height, int64_t start_ms = 0, bool after_unload = false, How how = How::Both, int64_t from_ms = 0);
   // Nothing to load yet, the PC is still making it: the last video stops, and this one waits at start_ms.
   void hold(int64_t start_ms);
   // Where on screen the picture goes (a preview in a box): x, y, w, h in screen pixels, filled edge to edge
@@ -129,6 +132,8 @@ class Video {
   };
   bool deferred_ = false;
   Deferred later_;
+  How how_ = How::Both;
+  std::atomic<int64_t> from_ms_{0};
   std::atomic<bool> unloading_{false};
   std::atomic<uint64_t> unload_asked_at_{0}, unload_answered_at_{0};
   bool load(const std::string& url, int width, int height, int64_t start_ms);

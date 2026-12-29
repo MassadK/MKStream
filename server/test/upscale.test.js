@@ -123,8 +123,12 @@ test('ffmpeg begins at the piece, on the video\'s own clock, and passes on sound
 });
 
 test('pieces are made as they are asked for, a few ahead; a jump starts again there', async () => {
-  const { state, upscale } = upscaler();
-  await upscale.prepare(VIDEO, 60_000);
+  await mkdir(join(dir, 'whole'), { recursive: true });
+  await writeFile(join(dir, 'whole', 'upscale.json'), '{"begin":"both"}');
+  const { state, spawn } = pretendFfmpeg();
+  const upscale = createUpscale({ dataDir: join(dir, 'whole'), spawn });
+  closing.push(upscale.close);
+  assert.deepEqual(await upscale.prepare(VIDEO, 60_000), { from: 0, fromMs: 0, begin: 'both' });
   assert.deepEqual(state.runs.map((r) => r.first), [0, 29]);
   // Before it goes to its place the TV asks for the beginning, which is there and disturbs nothing.
   for (const n of [0, 1, 2]) assert.equal(markOf(await upscale.piece(VIDEO, n)), n);
@@ -142,6 +146,30 @@ test('pieces are made as they are asked for, a few ahead; a jump starts again th
   assert.equal(markOf(await upscale.piece(VIDEO, 719)), 719 % 256);
   await assert.rejects(upscale.piece(VIDEO, 720), { status: 404 });
   assert.equal(state.trials, 1);
+});
+
+test('to begin in the middle, the TV gets a list that begins there, like a video from its beginning', async () => {
+  const { state, upscale } = upscaler();
+  assert.deepEqual(await upscale.prepare(VIDEO, 60_000), { from: 29, fromMs: 58_058, begin: 'list' });
+  const [run] = state.runs;
+  assert.equal(state.runs.length, 1, 'nothing else is made first');
+  assert.equal(run?.args[run.args.indexOf('-ss') + 1], '58.056000');
+  assert.equal(run?.args[run.args.indexOf('-output_ts_offset') + 1], '0.000000');
+  const from29 = { ...VIDEO, from: 29 };
+  // The pretend one numbers its pieces by their time, which begins at 0 here.
+  for (const n of [29, 30, 29, 30, 31]) assert.equal(markOf(await upscale.piece(from29, n)), n - 29);
+  assert.equal(state.runs.length, 1);
+  // Let go and made again further on, its time still counts from where the list begins.
+  assert.equal(markOf(await upscale.piece(from29, 200)), 171);
+  // A move makes another list, also to a place that was made already: its times are others.
+  assert.equal((await upscale.prepare(VIDEO, 402_000)).from, 200);
+  assert.equal(markOf(await upscale.piece({ ...VIDEO, from: 200 }, 200)), 0);
+  // The player still asks for one of the list it leaves.
+  assert.equal(await upscale.piece(from29, 300), null);
+  assert.deepEqual(state.runs.map((r) => r.killed), [true, true, false]);
+  const lines = listOf(planOf(VIDEO), 'upscaled-29', 29).split('\n');
+  assert.equal(lines[6], 'upscaled-29/29.ts');
+  assert.equal(lines.filter((l) => l.endsWith('.ts')).length, 720 - 29);
 });
 
 test('a jump the player gives up at once starts nothing', async () => {
@@ -240,10 +268,10 @@ test('for the TV: only anime, remembered once it works, with the reason when it 
   closing.push(works.close);
   const base2 = await open(createApp({ version: '1', sampleDir: dir, dataDir: data, pictures: join(data, 'pictures'), upscale: works }));
   const on = await (await fetch(base2 + film.ask, { method: 'POST', body: JSON.stringify({ on: true, atMs: 30_000 }) })).json();
-  assert.deepEqual(on, { path: '/stream/movie/118/upscaled.m3u8', width: 3840, height: 2160, note: '' });
+  assert.deepEqual(on, { path: '/stream/movie/118/upscaled-14.m3u8', fromMs: 28_028, begin: 'list', width: 3840, height: 2160, note: '' });
   const main = await (await fetch(base2 + on.path)).text();
   const list = new URL(/** @type {string} */ (main.trim().split('\n').at(-1)), base2 + on.path);
-  const second = new URL(/** @type {string} */ ((await (await fetch(list)).text()).split('\n').find((l) => l.endsWith('/1.ts'))), list);
+  const second = new URL(/** @type {string} */ ((await (await fetch(list)).text()).split('\n').find((l) => l.endsWith('upscaled-14/15.ts'))), list);
   assert.equal(markOf(Buffer.from(await (await fetch(second)).arrayBuffer())), 1);
 
   // It stays on for an anime episode.

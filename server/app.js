@@ -160,12 +160,12 @@ export function createApp({
       sendJson(res, 200, await (kind === 'episodes' ? on.show : on.movie).play(id));
     }],
     ['POST', /^\/api\/(movies|episodes)\/(\d+)\/upscale$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).setUpscale(m[2] ?? '', await body(req)))],
-    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(-pieces)?\.m3u8$/, async (_req, res, m, _url, on) => sendList(res, await on.videosOf(m[1]).upscaledList(m[2] ?? '', !!m[3]))],
-    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled\/(\d+)\.ts$/, async (_req, res, m, _url, on) => {
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(-pieces)?(?:-(\d+))?\.m3u8$/, async (_req, res, m, _url, on) => sendList(res, await on.videosOf(m[1]).upscaledList(m[2] ?? '', !!m[3], Number(m[4] ?? 0)))],
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(?:-(\d+))?\/(\d+)\.ts$/, async (_req, res, m, _url, on) => {
       // A TV that jumps drops the connection: that piece is no longer made for it.
       const left = new AbortController();
       res.once('close', () => left.abort());
-      const bytes = await on.videosOf(m[1]).upscaledPiece(m[2] ?? '', Number(m[3]), left.signal);
+      const bytes = await on.videosOf(m[1]).upscaledPiece(m[2] ?? '', Number(m[4]), left.signal, Number(m[3] ?? 0));
       if (bytes) sendPiece(res, bytes);
       else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
     }],
