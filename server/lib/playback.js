@@ -5,7 +5,7 @@ import { sendFile } from './media.js';
 import { openMatroska } from './matroska.js';
 import { onlySoundOfMp4, plainMp4 } from './mp4.js';
 import { animeVoices, languagesOf, pickSound, soundChoice } from './sound.js';
-import { sentAsItIs, sentByPlex, sentUpscaled, statsOf } from './stats.js';
+import { sentAsItIs, sentByPlex, sentConverted, sentUpscaled, statsOf } from './stats.js';
 import { visionSwitch } from './switches.js';
 import { PASSED_ON, SIZE, listOf, mainListOf, planOf } from './upscale.js';
 import { bestMedia, hdrText, languageOf, resolutionText, streams } from './words.js';
@@ -124,28 +124,56 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   /** @param {string} id */
   const upscaledId = (id) => `${server}/${id}`;
 
-  /** Which of the asks to upscale a video is the last one: it takes a while, and may be taken back meanwhile. @type {Map<string, number>} */
-  const upscaleAsks = new Map();
-  /** @param {string} id @returns {number} */
-  const newAsk = (id) => (upscaleAsks.set(id, (upscaleAsks.get(id) ?? 0) + 1), upscaleAsks.get(id) ?? 0);
-  /** @param {string} id */
-  const stopUpscale = (id) => (newAsk(id), upscale.stop(upscaledId(id)));
+  /** Which of the asks to make a video on this PC is the last one: it takes a while, and may be taken back meanwhile. @type {Map<string, number>} */
+  const asks = new Map();
+  /** @param {string} id @param {boolean} plain */
+  const askOf = (id, plain) => `${id}/${plain}`;
+  /** @param {string} id @param {boolean} plain @returns {number} */
+  const newAsk = (id, plain) => (asks.set(askOf(id, plain), (asks.get(askOf(id, plain)) ?? 0) + 1), asks.get(askOf(id, plain)) ?? 0);
+  /** @param {string} id @param {boolean} [plain] only what is made in this way */
+  function stopMaking(id, plain) {
+    for (const way of plain === undefined ? [true, false] : [plain]) newAsk(id, way);
+    upscale.stop(upscaledId(id), plain);
+  }
 
-  /** What upscaling needs to know of an anime video. @param {string} id @param {number} [from] the piece the TV's list begins with */
-  async function enlarged(id, from = 0) {
+  /** The TV has no H.264 in 10 bit. Plex's server would convert it on its processor, often too slow: this PC does it. @param {Json | undefined} media */
+  function needsPc(media) {
+    const picture = media && streams(media, 1)[0];
+    return picture?.codec === 'h264' && (Number(picture.bitDepth ?? 8) > 8 || /high 10|hi10/i.test(String(picture.profile ?? '')));
+  }
+
+  /** Begins to make a video for the TV, and answers once the first pieces are there. @param {string} id @param {boolean} plain @param {{ atMs?: unknown, lengthMs?: unknown }} asked */
+  async function make(id, plain, { atMs, lengthMs }) {
+    const ask = newAsk(id, plain);
+    if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
+    const { video, size, tall } = await enlarged(id, 0, plain);
+    const { from, fromMs, begin } = await upscale.prepare(video, Number(atMs) || 0);
+    if (ask !== asks.get(askOf(id, plain))) {
+      upscale.stop(upscaledId(id), plain);
+      throw problem('It was turned off.', 409);
+    }
+    return { tall, answer: { path: `${streamAt}/${id}/${plain ? 'plain' : 'upscaled'}${from ? `-${from}` : ''}.m3u8`, fromMs, begin, ...size } };
+  }
+
+  /** What this PC needs to know to make a video for the TV. @param {string} id @param {number} [from] the piece the TV's list begins with @param {boolean} [plain] converted, not enlarged */
+  async function enlarged(id, from = 0, plain = false) {
     const item = await full(id);
     const { media, here, sound } = await chosen(id, item);
     const part = media?.Part?.[0];
-    if (!part?.key || !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
+    if (!part?.key) throw problem('Plex has no file for this one.', 404);
+    if (plain && !needsPc(media)) throw problem('This one is played as it is.', 404);
+    if (!plain && !(await isAnime(id))) throw problem('Upscale is for anime.', 404);
     const [picture] = streams(media, 1);
-    if (hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
+    if (!plain && hdrText(picture)) throw problem("This one is in HDR, and upscaling would lose that. It plays as it is.", 409);
     const lengthMs = Number(media.duration ?? item.duration) || lengths.get(id) || 0;
     if (!lengthMs) throw problem("The length of this video isn't known yet. Try again once it plays.", 409);
     return {
       tall: Number(media.height ?? 0),
+      size: plain ? { width: Number(media.width ?? 1920), height: Number(media.height ?? 1080) } : SIZE,
       video: {
         id: upscaledId(id),
         from,
+        plain,
         file: here ? String(part.file) : (/** @type {import('./reply.js').Req} */ req, /** @type {import('./reply.js').Res} */ res) => plex.relay(req, res, String(part.key)),
         lengthMs,
         fps: Number(picture?.frameRate ?? 0),
@@ -192,10 +220,11 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
   return {
     setWatched,
 
-    /** How the converting that runs for it goes, for the small print. @param {string} id @param {boolean} upscaled the TV plays the upscaled one */
-    async sent(id, upscaled) {
+    /** How the converting that runs for it goes, for the small print. @param {string} id @param {boolean} upscaled the TV plays the upscaled one @param {boolean} [plain] or the one this PC converts */
+    async sent(id, upscaled, plain = false) {
       const { media, sound } = await chosen(id, await full(id));
       if (upscaled) return sentUpscaled(plex.machine, media, sound, !!sound && PASSED_ON.has(String(sound.codec)));
+      if (plain) return sentConverted(plex.machine, media, sound, !!sound && PASSED_ON.has(String(sound.codec)));
       return sentByPlex({ machine: plex.machine, sound, session: await converted.converting(id) });
     },
 
@@ -216,32 +245,30 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
      */
     async setUpscale(id, { on, atMs, lengthMs }) {
       if (on !== true) {
-        stopUpscale(id);
+        stopMaking(id, false);
         return upscale.set(false).then(() => ({}));
       }
-      const ask = newAsk(id);
-      if (Number(lengthMs) > 0) lengths.set(id, Math.round(Number(lengthMs)));
-      const { video, tall } = await enlarged(id);
-      const { from, fromMs, begin } = await upscale.prepare(video, Number(atMs) || 0);
-      if (ask !== upscaleAsks.get(id)) {
-        upscale.stop(upscaledId(id));
-        throw problem('Upscaling was turned off.', 409);
-      }
+      const { answer, tall } = await make(id, false, { atMs, lengthMs });
       await upscale.set(true);
-      return { path: `${streamAt}/${id}/upscaled${from ? `-${from}` : ''}.m3u8`, fromMs, begin, ...SIZE, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
+      return { ...answer, note: tall >= SIZE.height * 0.9 ? 'This one is already 4K, so upscaling adds little.' : '' };
     },
 
-    /** The lists the TV plays the upscaled video from. @param {string} id @param {boolean} pieces the list of the pieces, not the first one @param {number} from the piece it begins with */
-    async upscaledList(id, pieces, from) {
-      const plan = planOf((await enlarged(id)).video);
+    /** Has this PC convert a video whose picture the TV can't play. @param {string} id @param {{ atMs?: unknown, lengthMs?: unknown }} asked */
+    convertHere: async (id, asked) => ({ ...(await make(id, true, asked)).answer, note: '' }),
+
+    /** The lists the TV plays a video from that this PC makes. @param {string} id @param {boolean} plain @param {boolean} pieces the list of the pieces, not the first one @param {number} from the piece it begins with */
+    async madeList(id, plain, pieces, from) {
+      const { video, size } = await enlarged(id, from, plain);
+      const plan = planOf(video);
+      const kind = plain ? 'plain' : 'upscaled';
       const name = (/** @type {string} */ what) => `${what}${from ? `-${from}` : ''}`;
       // What Plex converted for it until now is over.
       if (!pieces) converted.stop(id);
-      return pieces ? listOf(plan, name('upscaled'), from) : mainListOf(plan, `${name('upscaled-pieces')}.m3u8`);
+      return pieces ? listOf(plan, name(kind), from) : mainListOf(plan, `${name(`${kind}-pieces`)}.m3u8`, size);
     },
 
-    /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away @param {number} from the piece its list begins with */
-    upscaledPiece: async (id, n, left, from) => upscale.piece((await enlarged(id, from)).video, n, left),
+    /** @param {string} id @param {number} n @param {AbortSignal} left the TV went away @param {number} from the piece its list begins with @param {boolean} plain */
+    madePiece: async (id, n, left, from, plain) => upscale.piece((await enlarged(id, from, plain)).video, n, left),
 
     /** For the title's page: the switches and languages it has, null for those it hasn't. @param {string} id @param {Json} item */
     async switches(id, item) {
@@ -271,7 +298,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     /** Something about it was chosen anew: what the PC makes of it for the TV begins again. @param {string} id */
     begunAgain(id) {
       converted.stop(id);
-      stopUpscale(id);
+      stopMaking(id);
     },
 
     /** What Plex would convert of it, and what the file is made of: to find out why. @param {string} id @param {string} way */
@@ -303,7 +330,10 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
       const media = what && (extra === '' ? bestMedia(what) : what.Media[0]);
       if (!media?.Part?.[0]) throw problem('Plex has no file for this one.', 404);
       const choice = extra === '' ? await chosen(id, item) : null;
-      const { sound, convert, vision, languages } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null, languages: null };
+      // Plex converts it when this PC can't.
+      const here = !!choice && needsPc(media);
+      const { sound, vision, languages, ...how } = choice ?? { sound: streams(media, 2)[0], convert: false, vision: null, languages: null };
+      const convert = how.convert || (here && !!sound);
       const sounds = streams(media, 2);
       if (choice && sounds.length > 1) console.log(soundChoice(sounds, sound, (await wanted(id)).language ?? ''));
       const source = choice && vision?.on ? mp4Of(choice) : null;
@@ -323,12 +353,13 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
         resumeMs: extra === '' ? Number(item.viewOffset ?? 0) : 0,
         progress: extra === '' ? `${api}/${id}/progress` : '',
         note: got?.state === 'preparing' ? `The PC is still getting the Dolby Vision ready (${Math.round(got.done * 100)}%). It plays in HDR10 this time.` : got?.state === 'failed' ? got.why : '',
+        prepare: here ? `${api}/${id}/converted` : '',
         upscale: extra === '' && (await isAnime(id)) ? { ask: `${api}/${id}/upscale`, on: (await upscale.on()) && !hdrText(streams(media, 1)[0]) } : null,
         subtitles: extra === '' ? tracks(id, media) : [],
         subtitleSearch: extra === '' ? `${api}/${id}/subtitles/internet` : '',
         languages,
         hdr: hdrText(streams(media, 1)[0], withoutVision) !== '',
-        stats: statsOf(media, sound, convert ? sentByPlex({ machine: plex.machine, sound }) : sentAsItIs(plex.machine, media, { withoutVision, repacked: asMp4 }), withoutVision),
+        stats: statsOf(media, sound, here ? sentConverted(plex.machine, media, sound, !!sound && PASSED_ON.has(String(sound.codec))) : convert ? sentByPlex({ machine: plex.machine, sound }) : sentAsItIs(plex.machine, media, { withoutVision, repacked: asMp4 }), withoutVision),
       };
     },
 
@@ -348,7 +379,7 @@ export function createPlayback({ plex, tools: { streams: converted, captions, sa
     async progress(id, told) {
       const ended = told.state === 'left' || told.state === 'stopped';
       const wasConverted = ended && converted.stop(id);
-      if (ended) stopUpscale(id);
+      if (ended) stopMaking(id);
       // Left before its picture came: its place stays where it was.
       if (told.state === 'left') return wasConverted ? free(id) : undefined;
       const [item, all] = [await listed(id), await full(id)];

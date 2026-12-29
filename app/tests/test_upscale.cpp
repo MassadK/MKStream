@@ -41,6 +41,8 @@ TEST("only anime can be upscaled, and the PC remembers that it is on") {
   const auto v = data::read_video_item(R"({"title":"One","path":"/x","upscale":{"ask":"/api/episodes/1/upscale","on":true}})");
   CHECK_EQ(v.upscale, std::string("/api/episodes/1/upscale"));
   CHECK(v.upscale_on);
+  CHECK(v.prepare.empty());
+  CHECK_EQ(data::read_video_item(R"({"title":"One","path":"/x","prepare":"/api/episodes/1/converted"})").prepare, std::string("/api/episodes/1/converted"));
   CHECK(data::read_video_item(R"({"title":"One","path":"/x","upscale":null})").upscale.empty());
   const auto up = data::read_upscaled(R"({"path":"/stream/episode/1/upscaled.m3u8","width":3840,"height":2160,"note":""})");
   CHECK_EQ(up.path, std::string("/stream/episode/1/upscaled.m3u8"));

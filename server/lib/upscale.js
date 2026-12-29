@@ -15,7 +15,8 @@ import { createCutter } from './ts-pieces.js';
 /** @typedef {ReturnType<typeof createUpscale>} Upscale */
 /** @typedef {import('node:child_process').ChildProcess} Program */
 /**
- * @typedef {{ id: string, file: string | import('./doorway.js').Relay, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null, from?: number }} Video
+ * @typedef {{ id: string, file: string | import('./doorway.js').Relay, lengthMs: number, fps: number, picture: number, sound: { index: number, codec: string, channels: number } | null, from?: number, plain?: boolean }} Video
+ *   plain: only turned into a picture the TV can play, at its own size;
  *   from: the piece the TV's list begins with, 0 when left out;
  *   id: no other video's, on any server; file: its path, or the way to read it from another server; picture and sound.index: the tracks' numbers in the file, -1 when Plex hasn't looked into it: the first one then
  */
@@ -63,9 +64,12 @@ export const ENCODERS = {
   hevc_nvenc: ['-preset', 'p4', '-rc', 'vbr', ...BITS, '-forced-idr', '1', '-no-scenecut', '1', '-bf', '0'],
   hevc_qsv: ['-preset', 'faster', ...BITS, '-forced_idr', '1', '-bf', '0'],
 };
-/** Sound the TV plays from a stream as it is. */
 /** Sound the TV plays, which goes on as it is. */
 export const PASSED_ON = new Set(['aac', 'ac3', 'eac3']);
+
+/** At its own size there is less to say, and a processor manages too when no graphics card can. */
+const PLAIN_BITS = ['-b:v', '16M', '-maxrate', '24M', '-bufsize', '30M'];
+const PROCESSOR = { libx264: ['-preset', 'veryfast', '-sc_threshold', '0', '-bf', '0'] };
 
 const problem = (/** @type {string} */ message, /** @type {number} */ status) => Object.assign(new Error(message), { status });
 
@@ -94,9 +98,9 @@ export function listOf(plan, folder, from = 0) {
   return `${[...lines, '#EXT-X-ENDLIST'].join('\n')}\n`;
 }
 
-/** What the TV is given first: one quality, and its size. @param {Plan} plan @param {string} list */
-export const mainListOf = ({ rate }, list) =>
-  `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=42000000,RESOLUTION=${SIZE.width}x${SIZE.height},FRAME-RATE=${(rate[0] / rate[1]).toFixed(3)}\n${list}\n`;
+/** What the TV is given first: one quality, and its size. @param {Plan} plan @param {string} list @param {{ width: number, height: number }} [size] */
+export const mainListOf = ({ rate }, list, size = SIZE) =>
+  `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=${size === SIZE ? 42000000 : 25000000},RESOLUTION=${size.width}x${size.height},FRAME-RATE=${(rate[0] / rate[1]).toFixed(3)}\n${list}\n`;
 
 /** Enlarged to fill 4K, with black at the sides or above when its shape is another. */
 const enlarge = [
@@ -106,10 +110,14 @@ const enlarge = [
 /** Some encoders leave the colours out, or claim a level only 8K needs, which a TV may refuse. 4K at 24 pictures a second is within 5.1. */
 const LABELS = 'hevc_metadata=level=5.1:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
 const CARD = ['-init_hw_device', 'vulkan=vk', '-filter_hw_device', 'vk'];
+/** The same for one that keeps its size and its own colours. @param {string} encoder */
+const plainLabels = (encoder) => (encoder.startsWith('hevc') ? ['-bsf:v', 'hevc_metadata=level=5.1'] : []);
 const QUIET = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
 
 /** A quarter of a second through everything that is needed: whether this PC can do it. @param {string} encoder @param {string[]} settings */
 const trialArgs = (encoder, settings) => [...QUIET, ...CARD, '-f', 'lavfi', '-i', 'color=s=640x360:r=24:d=0.25', '-vf', enlarge, '-c:v', encoder, ...settings, '-bsf:v', LABELS, '-f', 'null', '-'];
+
+const plainTrialArgs = (/** @type {string} */ encoder, /** @type {string[]} */ settings) => [...QUIET, '-f', 'lavfi', '-i', 'color=s=1920x1080:r=24:d=0.25', '-vf', 'format=nv12', '-c:v', encoder, ...settings, ...PLAIN_BITS, ...plainLabels(encoder), '-f', 'null', '-'];
 
 /** Reading over the network goes on after a short break, and doesn't hang for ever. */
 const OVER_NETWORK = ['-reconnect', '1', '-reconnect_on_network_error', '1', '-reconnect_delay_max', '5', '-rw_timeout', '30000000'];
@@ -125,9 +133,10 @@ export function makeArgs(video, input, plan, first, encoder, settings) {
   const { sound } = video;
   const rate = plan.rate.join('/');
   const kept = sound && PASSED_ON.has(sound.codec);
+  const { plain } = video;
   return [
     ...QUIET,
-    ...CARD,
+    ...(plain ? [] : CARD),
     // Files round their times to the millisecond: a little earlier, or the first picture is missed.
     ...(first > 0 ? ['-ss', (at - 0.002).toFixed(6)] : []),
     ...(/^https?:/.test(input) ? OVER_NETWORK : []),
@@ -136,10 +145,10 @@ export function makeArgs(video, input, plan, first, encoder, settings) {
     ...(sound ? ['-map', sound.index < 0 ? '0:a:0?' : `0:${sound.index}`] : []),
     '-map_metadata', '-1', '-map_chapters', '-1',
     // The picture may end before the sound: its last frame stays, so every piece in the list comes.
-    '-vf', `fps=${rate}:start_time=0,tpad=stop=-1:stop_mode=clone,${enlarge}`,
+    '-vf', `fps=${rate}:start_time=0,tpad=stop=-1:stop_mode=clone,${plain ? 'format=nv12' : enlarge}`,
     // The sound has to end with the picture.
     '-frames:v', String(plan.frames - skipped), '-t', (seconds(plan, plan.frames - skipped) + 0.001).toFixed(6),
-    '-c:v', encoder, ...settings, '-g', String(plan.perPiece), '-bsf:v', LABELS,
+    '-c:v', encoder, ...settings, ...(plain ? PLAIN_BITS : []), '-g', String(plan.perPiece), ...(plain ? plainLabels(encoder) : ['-bsf:v', LABELS]),
     ...(!sound ? [] : kept ? ['-c:a', 'copy'] : ['-c:a', 'eac3', '-b:a', sound.channels > 2 ? '640k' : '256k', ...(sound.channels > 6 ? ['-ac', '6'] : [])]),
     '-output_ts_offset', (at - seconds(plan, (video.from ?? 0) * plan.perPiece)).toFixed(6),
     // Sound may begin a moment before the picture. From the start of the file that would push the whole run later than the others.
@@ -161,10 +170,13 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   const wanted = createStore(join(dataDir, 'upscale.json'), { on: false, begin: 'list' });
   const doorway = createDoorway();
 
-  /** @type {{ at: number, program: string, encoder: string, why: string } | undefined} */
-  let able;
-  /** @type {Promise<NonNullable<typeof able>> | undefined} */
-  let checking;
+  /** @typedef {{ at: number, program: string, encoder: string, why: string }} Able */
+  /** What this PC can do, for upscaling and for plain converting. @type {Map<boolean, Able>} */
+  const able = new Map();
+  /** @type {Map<boolean, Promise<Able>>} */
+  const checking = new Map();
+  /** @param {boolean} [plain] @returns {Record<string, string[]>} */
+  const encodersFor = (plain) => (plain ? { ...encoders, ...PROCESSOR } : encoders);
 
   /** @param {string} program @param {string[]} args @returns {Promise<{ ok: boolean, missing: boolean, said: string }>} */
   const trial = (program, args) =>
@@ -178,29 +190,33 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
       child.on('close', (code) => (clearTimeout(timer), resolve({ ok: code === 0, missing: false, said })));
     });
 
-  /** Whether this PC can do it and with what. Once it can, it isn't asked again. */
-  function check() {
-    if (able && (able.encoder || Date.now() - able.at < CHECK_MS)) return Promise.resolve(able);
-    return (checking ??= (async () => {
+  /** Whether this PC can do it and with what. Once it can, it isn't asked again. @param {boolean} [plain] @returns {Promise<Able>} */
+  function check(plain = false) {
+    const known = able.get(plain);
+    if (known && (known.encoder || Date.now() - known.at < CHECK_MS)) return Promise.resolve(known);
+    const say = (/** @type {Able} */ now) => (able.set(plain, now), now);
+    const asking = checking.get(plain) ?? (async () => {
       await mkdir(folder, { recursive: true });
       await writeFile(join(folder, SHADER), (await Promise.all(PASSES.map((n) => readFile(join(SHADERS, n), 'utf8')))).join('\n'));
       const program = process.env.FFMPEG || 'ffmpeg';
       let why = '';
-      for (const [encoder, settings] of Object.entries(encoders)) {
-        const { ok, missing, said } = await trial(program, trialArgs(encoder, settings));
-        if (ok) return (able = { at: Date.now(), program, encoder, why: '' });
+      for (const [encoder, settings] of Object.entries(encodersFor(plain))) {
+        const { ok, missing, said } = await trial(program, (plain ? plainTrialArgs : trialArgs)(encoder, settings));
+        if (ok) return say({ at: Date.now(), program, encoder, why: '' });
         // The first is this PC's own card more often than not: what it said is worth the most.
         why ||= missing ? 'ffmpeg is missing on the PC.' : lastWords(said) || 'ffmpeg stopped.';
         if (missing) break;
       }
-      console.error(`Upscale can't run on this PC: ${why}`);
-      return (able = { at: Date.now(), program, encoder: '', why });
-    })().finally(() => (checking = undefined)));
+      console.error(`${plain ? 'Converting' : 'Upscale'} can't run on this PC: ${why}`);
+      return say({ at: Date.now(), program, encoder: '', why });
+    })().finally(() => checking.delete(plain));
+    checking.set(plain, asking);
+    return asking;
   }
 
   /**
    * One run of ffmpeg, from one piece to the end of the video or to a jump.
-   * @typedef {{ id: string, from: number, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
+   * @typedef {{ id: string, from: number, plain: boolean, plan: Plan, child: Program, pieces: Map<number, Buffer>, first: number, next: number, asked: number, at: number,
    *   over: boolean, said: string, waiting: Set<() => void> }} Run next: the piece being made; asked: the last one the TV wanted
    */
   /** @type {Run | null} */
@@ -211,10 +227,10 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   let opening = null;
   const openingKey = (/** @type {Video} */ v) => `${v.id}/${v.lengthMs}/${v.sound?.index}`;
   /** Whether a run makes the pieces of this very list. @param {Run | null} run @param {Video} video @returns {run is Run} */
-  const serves = (run, video) => !!run && run.id === video.id && run.from === (video.from ?? 0);
-  /** What the TV was told last to play. A player that was sent elsewhere may still ask for a piece of the list it leaves: that starts nothing. @type {{ id: string, from: number } | null} */
+  const serves = (run, video) => !!run && run.id === video.id && run.from === (video.from ?? 0) && run.plain === !!video.plain;
+  /** What the TV was told last to play. A player that was sent elsewhere may still ask for a piece of the list it leaves: that starts nothing. @type {{ id: string, from: number, plain: boolean } | null} */
   let told = null;
-  const leftBehind = (/** @type {Video} */ video) => !!told && told.id === video.id && told.from !== (video.from ?? 0);
+  const leftBehind = (/** @type {Video} */ video) => !!told && told.id === video.id && (told.from !== (video.from ?? 0) || told.plain !== !!video.plain);
   /** The last start, so that two never run at once. */
   let turn = Promise.resolve();
 
@@ -232,10 +248,10 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   /** ffmpeg goes on only while the TV is near: it waits when its output isn't read. @param {Run} run */
   const pace = (run) => void (run.next - run.asked > AHEAD ? run.child.stdout?.pause() : run.child.stdout?.resume());
 
-  /** @param {string} [id] only when it is this video's */
-  function stop(id) {
+  /** @param {string} [id] only when it is this video's @param {boolean} [plain] and only what is made in this way */
+  function stop(id, plain) {
     if (opening && (!id || opening.id === id)) opening.child.kill();
-    if (!now || (id && now.id !== id)) return;
+    if (!now || (id && now.id !== id) || (plain !== undefined && now.plain !== plain)) return;
     const run = now;
     now = null;
     run.over = true;
@@ -270,17 +286,17 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
 
   /** @param {Video} video @param {number} first @param {boolean} [withOpening] the TV is about to load it, not at its beginning */
   async function begin(video, first, withOpening = false) {
-    const { program, encoder, why } = await check();
-    if (!encoder) throw problem(`The PC can't upscale: ${why}`, 503);
+    const { program, encoder, why } = await check(video.plain);
+    if (!encoder) throw problem(`The PC can't ${video.plain ? 'convert' : 'upscale'}: ${why}`, 503);
     stop();
     if (withOpening) await makeOpening(video, program, encoder);
     const plan = planOf(video);
     const input = typeof video.file === 'string' ? video.file : await doorway.open(video.file);
-    const child = spawn(program, makeArgs(video, input, plan, first, encoder, encoders[encoder] ?? []), folder);
+    const child = spawn(program, makeArgs(video, input, plan, first, encoder, encodersFor(video.plain)[encoder] ?? []), folder);
     /** @type {Run} */
-    const run = { id: video.id, from: video.from ?? 0, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
+    const run = { id: video.id, from: video.from ?? 0, plain: !!video.plain, plan, child, pieces: new Map(), first, next: first, asked: first, at: Date.now(), over: false, said: '', waiting: new Set() };
     now = run;
-    console.log(`upscale: made from piece ${first} on (${at(plan, first)} s)`);
+    console.log(`${video.plain ? 'converting' : 'upscale'}: made from piece ${first} on (${at(plan, first)} s) by ${encoder}`);
     const cutter = createCutter((piece) => {
       run.pieces.set(run.next++, piece);
       wake(run);
@@ -293,7 +309,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
       if (now !== run) return;
       // Cut off part way, the last piece isn't whole.
       if (code === 0) cutter.end();
-      else console.error(`Upscale stopped: ${lastWords(run.said) || `ffmpeg ended with ${code}`}`);
+      else console.error(`${video.plain ? 'Converting' : 'Upscale'} stopped: ${lastWords(run.said) || `ffmpeg ended with ${code}`}`);
       run.over = true;
       wake(run);
     });
@@ -327,7 +343,7 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
   async function piece(video, n, left = new AbortController().signal) {
     const began = Date.now();
     const first = video.from ? undefined : openings.get(openingKey(video))?.[n];
-    const say = (/** @type {string} */ what) => console.log(`upscale: piece ${n} ${what} after ${Date.now() - began} ms`);
+    const say = (/** @type {string} */ what) => console.log(`${video.plain ? 'converting' : 'upscale'}: piece ${n} ${what} after ${Date.now() - began} ms`);
     if (first) return say('sent, of the opening,'), first;
     for (;;) {
       const made = await attempt(video, n, left);
@@ -352,8 +368,8 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
     const until = Date.now() + PIECE_MS;
     while (!run.pieces.has(n)) {
       if (left.aborted || (run.over && now !== run)) return null;
-      if (run.over) throw problem(`The PC stopped upscaling: ${lastWords(run.said) || 'ffmpeg ended early.'}`, 502);
-      if (Date.now() > until) throw problem('The PC took too long to upscale this.', 504);
+      if (run.over) throw problem(`The PC stopped ${video.plain ? 'converting' : 'upscaling'}: ${lastWords(run.said) || 'ffmpeg ended early.'}`, 502);
+      if (Date.now() > until) throw problem('The PC took too long.', 504);
       await new Promise((resolve) => {
         const timer = setTimeout(resolve, 1000);
         run.waiting.add(() => (clearTimeout(timer), resolve(undefined)));
@@ -373,10 +389,10 @@ export function createUpscale({ dataDir, encoders = ENCODERS, spawn = (program, 
       const plan = planOf(video);
       const n = Math.min(plan.count - 1, Math.max(0, Math.floor(atMs / 1000 / seconds(plan, plan.perPiece))));
       const kept = (await wanted.read()).begin;
-      const begin = BEGINS.includes(kept) ? kept : 'list';
+      const begin = BEGINS.includes(kept) && !video.plain ? kept : 'list';
       const from = begin === 'list' ? n : 0;
       const its = { ...video, from };
-      told = { id: video.id, from };
+      told = { id: video.id, from, plain: !!video.plain };
       const ready = (await attempt(its, n, undefined, true)) && (n + 1 === plan.count || (await attempt(its, n + 1)));
       if (!ready) throw problem('Something else began to play.', 409);
       return { from, fromMs: Math.round(seconds(plan, from * plan.perPiece) * 1000), begin };

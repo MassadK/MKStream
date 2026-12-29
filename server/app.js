@@ -141,7 +141,7 @@ export function createApp({
       if (!/^application\/json\b/.test(req.headers['content-type'] ?? '')) return sendJson(res, 415, { error: 'only JSON' });
       sendJson(res, 200, await sites.set(await body(req)));
     }],
-    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/sent$/, async (_req, res, m, url, on) => sendJson(res, 200, { stats: await on.videosOf(m[1]).sent(m[2] ?? '', url.searchParams.has('upscaled')) })],
+    ['GET', /^\/api\/(movies|episodes)\/(\d+)\/sent$/, async (_req, res, m, url, on) => sendJson(res, 200, { stats: await on.videosOf(m[1]).sent(m[2] ?? '', url.searchParams.has('upscaled'), url.searchParams.has('plain')) })],
     ['GET', /^\/api\/subtitle-look$/, async (_req, res) => sendJson(res, 200, await subtitleLook.read())],
     ['POST', /^\/api\/subtitle-look$/, async (req, res) => sendJson(res, 200, await subtitleLook.change(await body(req)))],
     ['POST', /^\/api\/(movies|shows)\/(\d+)\/(trueHd|dolbyVision)$/, async (req, res, m, _url, on) => {
@@ -160,12 +160,13 @@ export function createApp({
       sendJson(res, 200, await (kind === 'episodes' ? on.show : on.movie).play(id));
     }],
     ['POST', /^\/api\/(movies|episodes)\/(\d+)\/upscale$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).setUpscale(m[2] ?? '', await body(req)))],
-    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(-pieces)?(?:-(\d+))?\.m3u8$/, async (_req, res, m, _url, on) => sendList(res, await on.videosOf(m[1]).upscaledList(m[2] ?? '', !!m[3], Number(m[4] ?? 0)))],
-    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/upscaled(?:-(\d+))?\/(\d+)\.ts$/, async (_req, res, m, _url, on) => {
+    ['POST', /^\/api\/(movies|episodes)\/(\d+)\/converted$/, async (req, res, m, _url, on) => sendJson(res, 200, await on.videosOf(m[1]).convertHere(m[2] ?? '', await body(req)))],
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/(upscaled|plain)(-pieces)?(?:-(\d+))?\.m3u8$/, async (_req, res, m, _url, on) => sendList(res, await on.videosOf(m[1]).madeList(m[2] ?? '', m[3] === 'plain', !!m[4], Number(m[5] ?? 0)))],
+    ['GET', /^\/stream\/(movie|episode)\/(\d+)\/(upscaled|plain)(?:-(\d+))?\/(\d+)\.ts$/, async (_req, res, m, _url, on) => {
       // A TV that jumps drops the connection: that piece is no longer made for it.
       const left = new AbortController();
       res.once('close', () => left.abort());
-      const bytes = await on.videosOf(m[1]).upscaledPiece(m[2] ?? '', Number(m[4]), left.signal, Number(m[3] ?? 0));
+      const bytes = await on.videosOf(m[1]).madePiece(m[2] ?? '', Number(m[5]), left.signal, Number(m[4] ?? 0), m[3] === 'plain');
       if (bytes) sendPiece(res, bytes);
       else if (!res.destroyed) sendJson(res, 404, { error: 'no longer made' });
     }],

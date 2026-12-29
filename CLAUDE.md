@@ -51,6 +51,9 @@ TV or PC. `data/` (settings, logs, test films) stays on the PC and is ignored by
   A video on another Plex server is read from there while it is made, through an address only this PC can open (`lib/doorway.js`).
   If it fails or is too slow (`data::UpscaleWatch`), the player says why and goes back to the plain video. LG's player can also freeze there
   and still say it plays: `data::Standstill` sees it by `bufferRange`, and the player loads the video again at that place. A piece it moved away from is held, never refused.
+- The TV has no H.264 in 10 bit (many anime files). `needsPc` in `playback.js` sees them, and `lib/upscale.js` makes them as it does upscaled ones, only `plain`: at their own size
+  and without libplacebo. In the player that is `up_plain_`. When this PC can't, Plex converts it (slow on a small server).
+- Plex takes the way of converting we name only with `replace=true` (`stream.js`). `http://localhost:48190/stream/episode/ID/decision` on the PC tells what it would do.
 - The only score shown is IMDb's. Plex's lists often name another site's, so `lib/ratings.js` gets it from the full
   details and keeps it. `lib/anime.js` decides what is anime (the owner's library mark, Plex's genre, or animation from
   Japan) and keeps the owner's corrections.

@@ -81,6 +81,7 @@ class PlayerScreen : public app::Screen {
   void skip(int64_t by_ms);
   void leave_upscaled(const std::string& why, int64_t still_ms = 0);  // back to the video as it is; why: "" when the owner turned it off; still_ms: how long the picture had stood still
   void follow_upscale(float now);
+  bool upscaled() const { return up_ == Up::On && !up_plain_; }
   int64_t length_ms() const;
   // Where the bar stands: where a move in progress would land, else where the video is.
   int64_t shown_ms() const { return pending_ >= 0 ? pending_ : svc_.video.position_ms(); }
@@ -141,6 +142,7 @@ class PlayerScreen : public app::Screen {
 
   enum class Up { Off, Asked, On };
   Up up_ = Up::Off;
+  bool up_plain_ = false;      // what the PC makes is not upscaled, only turned into something the TV can play
   bool up_held_ = false;       // nothing plays until the PC answers
   bool up_paused_ = false;     // it was paused when the picture or the language changed
   int up_ask_ = 0;             // only the newest ask's answer counts

@@ -282,3 +282,54 @@ test('for the TV: only anime, remembered once it works, with the reason when it 
   assert.equal((await (await fetch(`${base2}${episode}/play`)).json()).upscale.on, false);
   assert.ok((await readFile(join(dir, 'works', 'upscale', 'anime4k.glsl'), 'utf8')).includes('Anime4K'));
 });
+
+test('a picture the TV has no player for is converted here at its own size, beside upscaling', async () => {
+  const plan = planOf(VIDEO);
+  const args = makeArgs({ ...VIDEO, plain: true }, VIDEO.file, plan, 0, 'hevc_amf', []);
+  assert.ok(!args.join(' ').includes('libplacebo') && !args.includes('-init_hw_device'));
+  assert.ok(!makeArgs({ ...VIDEO, plain: true }, VIDEO.file, plan, 0, 'libx264', []).includes('-bsf:v'));
+
+  const { state, spawn } = pretendFfmpeg();
+  const upscale = createUpscale({ dataDir: join(dir, 'plain'), spawn });
+  closing.push(upscale.close);
+  const plex = createPretendPlex();
+  /** @param {import('node:http').Server} s */
+  const open = async (s) => {
+    await new Promise((resolve) => s.listen(0, '127.0.0.1', () => resolve(undefined)));
+    closing.push(() => s.close());
+    return `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (s.address()).port}`;
+  };
+  const data = join(dir, 'plain-app');
+  await mkdir(data);
+  await writeFile(join(data, 'plex.json'), JSON.stringify({ url: await open(plex.server), token: TOKEN }));
+  const base = await open(createApp({ version: '1', sampleDir: dir, dataDir: data, pictures: join(data, 'pictures'), upscale }));
+  const get = async (/** @type {string} */ path) => (await fetch(base + path)).json();
+  const post = (/** @type {string} */ path, /** @type {object} */ body) => fetch(base + path, { method: 'POST', body: JSON.stringify(body) });
+  await post('/api/libraries', { shown: ['3'], anime: ['3'] });
+  const episodes = plex.shows.find((s) => s.title === 'Cloud Post Office')?.episodes ?? [];
+  const [first, last] = [episodes[0]?.ratingKey, episodes.at(-1)?.ratingKey];
+  assert.equal((await get(`/api/episodes/${first}/play`)).prepare, '', 'HEVC plays as it is');
+  assert.equal((await post(`/api/episodes/${first}/converted`, { atMs: 0 })).status, 404);
+
+  const play = await get(`/api/episodes/${last}/play`);
+  assert.equal(play.prepare, `/api/episodes/${last}/converted`);
+  assert.equal(play.path, `/stream/episode/${last}.m3u8`, 'Plex does it when this PC fails');
+  assert.ok(play.stats.some((/** @type {string[]} */ [, v]) => v === 'Converted, H.264 10 bit to 8 bit, the same size'));
+  const made = await (await post(play.prepare, { atMs: 30_000 })).json();
+  assert.deepEqual(made, { path: `/stream/episode/${last}/plain-14.m3u8`, fromMs: 28_028, begin: 'list', width: 1280, height: 720, note: '' });
+  const main = await (await fetch(base + made.path)).text();
+  assert.match(main, /RESOLUTION=1280x720/);
+  const list = new URL(/** @type {string} */ (main.trim().split('\n').at(-1)), base + made.path);
+  const piece = new URL(/** @type {string} */ ((await (await fetch(list)).text()).split('\n').find((l) => l.endsWith('plain-14/14.ts'))), list);
+  assert.equal(markOf(Buffer.from(await (await fetch(piece)).arrayBuffer())), 0);
+  // Upscaling turned off stops only that.
+  await post(play.upscale.ask, { on: false });
+  assert.equal(state.runs[0]?.killed, false);
+  assert.equal((await fetch(piece)).status, 200);
+  // Upscaled, the same video is another one.
+  await post(play.upscale.ask, { on: true, atMs: 30_000 });
+  assert.deepEqual(state.runs.map((r) => r.killed), [true, false]);
+  assert.equal((await fetch(piece)).status, 404);
+  await post(`/api/episodes/${last}/progress`, { state: 'left' });
+  assert.equal(state.runs[1]?.killed, true);
+});

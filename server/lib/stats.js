@@ -61,6 +61,17 @@ export function sentUpscaled(server, media, sound, kept) {
   );
 }
 
+/** This PC turns the picture into one the TV can play. @param {string} server @param {Json} media @param {Json | undefined} sound @param {boolean} kept whether the sound is passed on */
+export function sentConverted(server, media, sound, kept) {
+  const bits = streams(media, 1)[0]?.bitDepth;
+  return sentRows(
+    server,
+    `Converted, ${pictureCodec(media)}${bits ? ` ${bits} bit` : ''} to 8 bit, the same size`,
+    !sound ? '' : kept ? 'As it is' : `Converted, ${soundOf(sound.codec, sound.channels)} to ${soundOf('eac3', Math.min(6, Number(sound.channels ?? 2)))}`,
+    'The PC',
+  );
+}
+
 /**
  * Name and value, only those Plex knows.
  * @param {Json} media the file @param {Json | undefined} sound the track that plays @param {[string, string][]} sent what the TV gets of it
